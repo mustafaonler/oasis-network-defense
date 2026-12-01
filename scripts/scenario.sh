@@ -2,12 +2,19 @@
 # OASIS scenario: a normal user browses while one attacker escalates and changes IPs.
 # Every phase is checked against the event log and the run ends with a PASS/FAIL report.
 #
-# Run on the Docker host, from anywhere:  bash scripts/scenario.sh
+# Run on the Docker host, from anywhere:  bash scripts/scenario.sh [--keep]
+#   --keep: do not clean up at the end, so the dashboard keeps showing the blocks.
 # Needs the lab images (docker compose build). Never starts or stops Docker itself.
 # Exit code: 0 all phases passed, 1 a phase failed, 2 Docker not reachable.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 export MSYS_NO_PATHCONV=1   # Git Bash on Windows: keep container paths unchanged
+
+# --keep: leave the final scene in place (blocks, user, 5 attackers) instead of
+# cleaning up, so the dashboard still shows the blocked attackers after the run.
+# The next run clears them again at the start, so re-running stays safe.
+KEEP=0
+[ "${1:-}" = "--keep" ] && KEEP=1
 
 VICTIM=10.10.2.10
 SETTLE=8                    # s: one 5 s sensor window plus detector/responder polling
@@ -156,11 +163,17 @@ for line in "${REPORT[@]}"; do
     printf '%-24s | %-38s | %-40.40s | %s\n' "$p" "$e" "$a" "$s"
 done
 
-say "Cleanup: unblock, stop the user, back to one attacker"
-unblock_all
-dc --profile scenario stop user >/dev/null 2>&1
-dc --profile scenario rm -f user >/dev/null 2>&1
-dc up -d --scale attacker=1 >/dev/null 2>&1
+if [ "$KEEP" = 1 ]; then
+    say "Kept the final scene (--keep): blocks, user and 5 attackers are still running."
+    echo "   Remove the blocks from the dashboard, or run the script again to reset."
+else
+    say "Cleanup: unblock, stop the user, back to one attacker"
+    echo "   (the test tidies up; OASIS itself only drops a block on timeout or a manual unblock)"
+    unblock_all
+    dc --profile scenario stop user >/dev/null 2>&1
+    dc --profile scenario rm -f user >/dev/null 2>&1
+    dc up -d --scale attacker=1 >/dev/null 2>&1
+fi
 
 if [ "$FAILS" -gt 0 ]; then echo "RESULT: $FAILS check(s) FAILED"; exit 1; fi
 echo "RESULT: all checks PASSED"

@@ -199,7 +199,11 @@ The `user` service only exists in the `scenario` compose profile, so a normal
 whitelisted. The script checks block types, not durations: those depend on each IP's
 blocks in the last hour. LLM results are reported for information only. The script never
 starts Docker; if the daemon is down it says so and exits with code 2. At the end it
-removes every block, stops the user and goes back to one attacker.
+removes every block, stops the user and goes back to one attacker — this is the test
+tidying up, not OASIS behaviour (OASIS only drops a block on timeout or a manual unblock).
+Run `bash scripts/scenario.sh --keep` to skip that cleanup and leave the blocks, the user
+and the five attackers in place, so the dashboard still shows the blocked attackers after
+the run; the next run clears them again at the start.
 
 ### Dashboard
 
