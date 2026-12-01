@@ -5,7 +5,7 @@
 "use strict";
 
 const REFRESH_MS = 5000;
-const MAX_ATTACKERS = 5;
+const MAX_ATTACKERS = 10;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 // Live traffic animation. Every dot comes from a measured packet count:
@@ -269,7 +269,11 @@ function renderDiagram() {
   if (extra) {
     node(layer, 10, ay, 210, 36, null, `+${extra} saldırgan daha`, []);
     wire(layer, 220, ay + 18, GW.x, LANE_Y, false);
+    ay += 44;
   }
+  // the lower section (oasis-data, services) sits below the attacker column so it
+  // never overlaps when there are many attackers
+  VOL.y = Math.max(218, ay + 4);
 
   // gateway with the services that share its network namespace
   const active = state.summary.active_blocks;
@@ -306,11 +310,13 @@ function renderDiagram() {
     ["specialist", "mgmt · LLM (öneri)"],
     ["dashboard", "izleme + istek · 127.0.0.1"],
   ];
+  const rowY = VOL.y + VOL.h + 44;
   bottom.forEach(([name, sub], i) => {
-    const bx = 10 + i * 235, by = 310;
-    vwire(layer, VOL.x + VOL.w / 2, VOL.y + VOL.h, bx + 100, by);
-    node(layer, bx, by, 200, 50, null, name, [[sub, "small"]]);
+    const bx = 10 + i * 235;
+    vwire(layer, VOL.x + VOL.w / 2, VOL.y + VOL.h, bx + 100, rowY);
+    node(layer, bx, rowY, 200, 50, null, name, [[sub, "small"]]);
   });
+  svg.setAttribute("viewBox", "0 0 940 " + Math.max(380, rowY + 80));
   updateLiveTexts();
 }
 
