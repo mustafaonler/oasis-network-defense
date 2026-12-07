@@ -75,6 +75,27 @@ class Rules(unittest.TestCase):
         self.assertEqual(alert["evidence"]["stealth_ports"], 25)
         self.assertIn("NULL/FIN/XMAS", alert["reason"])
 
+    def test_icmp_flood_at_threshold(self):
+        self.assertEqual(kind(window(icmp_per_second=50.0)), "icmp_flood")
+
+    def test_icmp_flood_below_threshold(self):
+        self.assertIsNone(kind(window(icmp_per_second=49.0)))
+
+    def test_vm_window_without_icmp_field(self):
+        self.assertIsNone(kind(window()))                        # no icmp_per_second field
+
+    def test_syn_flood_wins_over_icmp(self):
+        # both floods in one window: syn_flood is checked first
+        self.assertEqual(kind(window(syn_per_second=900.0, icmp_per_second=900.0)), "syn_flood")
+
+    def test_icmp_whitelisted_source_never_alerts(self):
+        self.assertIsNone(kind(window(source_ip="10.0.1.1", icmp_per_second=900.0)))
+
+    def test_icmp_alert_keeps_evidence_and_reason(self):
+        alert = detector.check(window(icmp_per_second=120.0))
+        self.assertEqual(alert["evidence"]["icmp_per_second"], 120.0)
+        self.assertIn("ICMP", alert["reason"])
+
 
 def target(per_source):
     ports = sum(n for n in per_source.values())          # disjoint port ranges in these tests

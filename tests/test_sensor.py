@@ -223,6 +223,54 @@ class Stealth(unittest.TestCase):
         self.assertEqual(self.record()["stealth_ports"], 0)
 
 
+def icmp_packets(n_icmp=60):
+    src = "10.0.1.5"
+    out = [IP(src=src, dst="10.0.2.10") / ICMP()] * n_icmp          # echo requests
+    out += [IP(src=src, dst="10.0.2.10") / TCP(dport=80, flags="S")] * 2   # some TCP too
+    out += [IP(src=src, dst="10.0.1.1") / UDP(dport=53)]            # not ICMP
+    return out
+
+
+class IcmpFlood(unittest.TestCase):
+    def setUp(self):
+        sensor.stats.clear()
+        self.saved = sensor.ICMP_FLOOD
+
+    def tearDown(self):
+        sensor.ICMP_FLOOD = self.saved
+        sensor.stats.clear()
+
+    def record(self):
+        return sensor.window_record("10.0.1.5", sensor.stats["10.0.1.5"], 0, 5)
+
+    def test_vm_has_no_icmp_field(self):
+        sensor.ICMP_FLOOD = False
+        for p in icmp_packets():
+            sensor.handle(p)
+        rec = self.record()
+        self.assertNotIn("icmp_count", rec)
+        self.assertNotIn("icmp_per_second", rec)
+
+    def test_counts_icmp_and_rate(self):
+        sensor.ICMP_FLOOD = True
+        for p in icmp_packets(60):
+            sensor.handle(p)
+        rec = self.record()
+        self.assertEqual(rec["icmp_count"], 60)
+        self.assertEqual(rec["icmp_per_second"], 12.0)   # 60 / 5 s window
+        self.assertEqual(rec["syn_count"], 2)            # TCP SYNs counted as before
+
+    def test_other_fields_same_with_and_without_icmp(self):
+        for p in packets():
+            sensor.handle(p)
+        off = window_stats()
+        sensor.stats.clear()
+        sensor.ICMP_FLOOD = True
+        for p in packets():
+            sensor.handle(p)
+        self.assertEqual(window_stats(), off)
+
+
 class Targets(unittest.TestCase):
     def setUp(self):
         sensor.stats.clear()

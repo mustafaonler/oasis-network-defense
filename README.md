@@ -192,6 +192,7 @@ bash scripts/scenario.sh
 | 5 | The admin unblocks a1, which starts a SYN flood (3000 SYN) | `syn_flood`, a1 blocked again |
 | 6 | MITM attempt: a5 tells the gateway that the user's IP is at a5's MAC (3 forged ARP replies) | `arp_spoof`, a5 blocked, the gateway's entry for the user back at the user's real MAC |
 | 7 | a3 is unblocked and tries a stealth scan (`nmap -sX`, XMAS flags) to dodge the SYN rules | `stealth_scan`, a3 blocked |
+| 8 | a4 is unblocked and launches an ICMP (ping) flood (`hping3 -1`, 1000 packets) | `icmp_flood`, a4 blocked |
 | all | The normal user | never blamed, still gets HTTP 200 |
 
 The `user` service only exists in the `scenario` compose profile, so a normal
@@ -586,6 +587,20 @@ opinion and the explainer describes the evasion in Turkish.
 | L1 | Live: `nmap -sX -p 1-100` against the victim | `stealth_ports` 100, `syn_count` 0, `stealth_scan` block 5 min; explainer and `StealthScanAgent` both `(verified)` with the right reason |
 | S | Scenario with the new phase 7, run twice | Phase 7 `stealth_scan` block in every run, LLM 7/7 verified; one back-to-back run hit a transient `user`-service readiness failure (ARP repair + browse, unrelated to stealth), 12/12 again after a short settle |
 
+### ICMP flood (ping flood)
+
+A ping flood overwhelms a host with ICMP packets (mostly echo requests). With
+`OASIS_ICMP_FLOOD` set, the sensor counts ICMP packets per source and window (`icmp_count`,
+`icmp_per_second`); the detector raises `icmp_flood` (risk high, like `syn_flood`) at 50
+ICMP/s. A normal diagnostic ping is about 1/s, so the margin is wide. Without the variable
+(VM) the fields are absent and nothing changes. `IcmpFloodAgent` gives the second opinion.
+
+| # | Test | Result |
+|---|---|---|
+| U11 | Unit tests: sensor counts ICMP and the per-second rate, other fields unchanged, no field in the VM (3); detector rule at and below the threshold, `syn_flood` wins when both present, whitelist, VM window without the field, evidence/reason kept (6) | Pass (sensor 18/18, detector 27/27) |
+| L2 | Live: `hping3 -1 -c 1000 -i u1000` against the victim | `icmp_per_second` 200, `icmp_count` 1000, `syn_count` 0, `icmp_flood` block; explainer and `IcmpFloodAgent` both `(verified)` |
+| S | Scenario with the new phase 8, run twice | `icmp_flood` block in both runs, 13/13 PASS each (a short settle between runs avoids the back-to-back `user`-service flake) |
+
 ### Dashboard: unblock button
 
 | # | Test | Result |
@@ -630,8 +645,8 @@ opinion and the explainer describes the evasion in Turkish.
   neighbour discovery is not covered. The specialist payload's lab baseline is shared by
   all attack types, so ARP and tripwire baseline numbers also appear for other events.
   One LLM explanation translated "binding conflict" as "bağışıklık çakışması" (wrong word).
-- **Only six detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
-  spoofing, stealth scan). There is no detection
+- **Only seven detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
+  spoofing, stealth scan, ICMP flood). There is no detection
   for UDP floods, application-layer attacks, brute force and similar attacks.
 - **Stealth-scan limits.** It catches the three classic flag patterns (NULL, FIN, XMAS)
   only; an ACK or Maimon (FIN+ACK) scan uses flags that also appear in normal traffic and
@@ -752,6 +767,8 @@ opinion and the explainer describes the evasion in Turkish.
 - Stealth scan rule (`OASIS_STEALTH_SCAN`): NULL/FIN/XMAS flag probes counted per source
   and blocked at 20 ports in a window, so a scan that avoids SYN is still caught;
   `StealthScanAgent` for the specialist; scenario phase 7
+- ICMP flood rule (`OASIS_ICMP_FLOOD`): ICMP packets counted per source, `icmp_flood`
+  (risk high) at 50 ICMP/s; `IcmpFloodAgent` for the specialist; scenario phase 8
 
 ### Planned
 

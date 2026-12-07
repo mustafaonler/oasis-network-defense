@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OASIS detector v1: rule-based Port Scan, SYN Flood, tripwire, stealth scan and distributed scan detection.
+"""OASIS detector v1: rule-based Port Scan, SYN Flood, ICMP flood, tripwire, stealth scan and distributed scan detection.
 
 Per-source rules are checked in order and the first match wins: a big scan that also
 touches a tripwire port is reported as the more telling port_scan. The distributed rule
@@ -18,6 +18,7 @@ PORT_SCAN_MIN_PORTS = 20      # distinct SYN ports in one window
 SYN_FLOOD_MIN_RATE = 50       # SYN per second from one source
 TRIPWIRE_MIN_HITS = 1         # one probe of a port with no service is enough
 STEALTH_SCAN_MIN_PORTS = 20   # distinct ports hit with NULL/FIN/XMAS flags in one window
+ICMP_FLOOD_MIN_RATE = 50      # ICMP packets per second from one source (ping flood)
 # Distributed scan: the same 20 ports of one target, split over several sources.
 DIST_MIN_PORTS = PORT_SCAN_MIN_PORTS
 DIST_MIN_SOURCE_PORTS = 3     # a source counts as a contributor from 3 ports (a user hits 1)
@@ -51,6 +52,16 @@ def check(rec):
             "attack_type": "syn_flood",
             "reason": f"{rec['syn_per_second']} SYN/s toward {rec['unique_ports']} port(s) "
                       f"(threshold {SYN_FLOOD_MIN_RATE} SYN/s)",
+            "evidence": rec,
+        }
+    # Only in windows from a sensor with ICMP counting on (absent in the VM: no alert).
+    if rec.get("icmp_per_second", 0) >= ICMP_FLOOD_MIN_RATE:
+        return {
+            "time": rec["window_end"],
+            "source_ip": rec["source_ip"],
+            "attack_type": "icmp_flood",
+            "reason": f"{rec['icmp_per_second']} ICMP/s from one source "
+                      f"(threshold {ICMP_FLOOD_MIN_RATE} ICMP/s)",
             "evidence": rec,
         }
     # Only in windows from a sensor with tripwire ports (absent in the VM: no alert).

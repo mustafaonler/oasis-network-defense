@@ -111,6 +111,7 @@ services:
       OASIS_SENSOR_DNS_SERVER: 10.10.1.254   # attackers' DNS (see dns: above)
       OASIS_TRIPWIRE_PORTS: "21,23,445,3389" # no lab service there: any SYN is a probe
       OASIS_STEALTH_SCAN: "1"                # count NULL/FIN/XMAS probed ports (stealth scans)
+      OASIS_ICMP_FLOOD: "1"                  # count ICMP packets per source (ping floods)
       OASIS_TARGET_FILE: data/targets.jsonl  # per-target windows for the distributed rule
       OASIS_ARP_FILE: data/arp.jsonl         # forged ARP (MITM) findings per window
       OASIS_LIVE_FILE: data/live.json        # per-second summary for the dashboard (last 10 s)

@@ -22,12 +22,14 @@ WINDOW_SECONDS = 5
 NUM_KEYS = ("packet_count", "syn_count", "unique_ports", "unique_dst_ips",
             "syn_per_second")
 # Present only for some events (tripwire sensor, distributed rule); missing ones are left out.
-OPTIONAL_KEYS = ("tripwire_hits", "stealth_ports", "target_unique_ports", "distributed_sources",
+OPTIONAL_KEYS = ("tripwire_hits", "stealth_ports", "icmp_count", "icmp_per_second",
+                 "target_unique_ports", "distributed_sources",
                  "gw_impersonation", "binding_conflicts", "arp_claimed_ips")
 THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
               "syn_flood": {"min_syn_per_second": 50},
               "tripwire": {"min_tripwire_hits": 1},
               "stealth_scan": {"min_stealth_ports": 20},
+              "icmp_flood": {"min_icmp_per_second": 50},
               "distributed_scan": {"min_target_unique_ports": 20, "min_sources": 2,
                                    "min_ports_per_source": 3},
               "arp_spoof": {"min_forged_arp_claims": 1}}
@@ -37,10 +39,12 @@ LAB_BASELINE = {"normal_traffic_max_syn_per_second": 3.6,
                 "small_scan_ports_that_raised_no_alert": 15,
                 "normal_traffic_tripwire_hits": 0,
                 "normal_traffic_stealth_ports": 0,
+                "normal_traffic_max_icmp_per_second": 0.6,
                 "normal_traffic_forged_arp_claims": 0}
 AGENTS = {"port_scan": "PortScanAgent", "syn_flood": "SynFloodAgent",
           "tripwire": "TripwireAgent", "distributed_scan": "DistributedScanAgent",
-          "arp_spoof": "ArpSpoofAgent", "stealth_scan": "StealthScanAgent"}
+          "arp_spoof": "ArpSpoofAgent", "stealth_scan": "StealthScanAgent",
+          "icmp_flood": "IcmpFloodAgent"}
 
 COMMON = (
     "You are a specialist analyst in an autonomous network defense system. "
@@ -95,6 +99,11 @@ FOCUS = {
         "many distinct ports were probed this way in one window) versus the threshold, and "
         "whether this looks like deliberate evasive reconnaissance. Normal traffic produces "
         "no such packets (lab baseline normal_traffic_stealth_ports is 0)."),
+    "icmp_flood": (
+        "Your specialty is ICMP floods (ping floods, a denial-of-service attack). Judge: "
+        "icmp_per_second versus the rule threshold and versus the maximum seen in normal "
+        "traffic (lab baseline normal_traffic_max_icmp_per_second), the total icmp_count in "
+        "the window, and whether an ordinary diagnostic ping could explain this volume."),
 }
 
 
@@ -245,6 +254,11 @@ def rule_opinion(atype, p):
         hit = ports >= t["min_stealth_ports"]
         why = (f"{ports} farklı port NULL/FIN/XMAS bayraklarıyla yoklandı, "
                f"kural eşiği {t['min_stealth_ports']}.")
+    elif atype == "icmp_flood":
+        rate = e.get("icmp_per_second") or 0
+        hit = rate >= t["min_icmp_per_second"]
+        why = (f"Saniyede {rate} ICMP paketi görüldü, "
+               f"kural eşiği {t['min_icmp_per_second']}.")
     elif atype == "arp_spoof":
         forged = (e.get("gw_impersonation") or 0) + (e.get("binding_conflicts") or 0)
         hit = forged >= t["min_forged_arp_claims"]

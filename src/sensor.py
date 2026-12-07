@@ -13,7 +13,7 @@ import time
 from collections import defaultdict, deque
 from datetime import datetime
 
-from scapy.all import sniff, ARP, Ether, IP, TCP, UDP, get_if_addr, get_if_hwaddr, get_if_list
+from scapy.all import sniff, ARP, Ether, IP, TCP, UDP, ICMP, get_if_addr, get_if_hwaddr, get_if_list
 
 WINDOW = 5  # seconds
 # Validated with ipaddress so only real addresses reach the BPF filter.
@@ -49,6 +49,11 @@ TRIPWIRE_PORTS = parse_ports(_tw) if _tw else None
 # (stealth_ports). Unset (VM): no such field, behaviour unchanged.
 STEALTH_SCAN = bool(os.environ.get("OASIS_STEALTH_SCAN"))
 STEALTH_FLAGS = {0x00, 0x01, 0x29}
+
+# ICMP flood (ping flood, a denial-of-service attack): a burst of ICMP packets (mostly
+# echo requests) far above normal diagnostic pings. When OASIS_ICMP_FLOOD is set we count
+# ICMP packets per source (icmp_count -> icmp_per_second). Unset (VM): no such field.
+ICMP_FLOOD = bool(os.environ.get("OASIS_ICMP_FLOOD"))
 
 # Per-target view for distributed scans: for every destination, which sources sent SYNs
 # to how many distinct ports in the window. Written only for targets that at least two
@@ -95,7 +100,7 @@ def find_iface():
 
 def new_stats():
     return {"packet_count": 0, "syn_count": 0, "dst_ips": set(), "syn_ports": set(),
-            "tripwire_hits": 0, "stealth_ports": set()}
+            "tripwire_hits": 0, "stealth_ports": set(), "icmp_count": 0}
 
 
 stats = defaultdict(new_stats)
@@ -208,6 +213,8 @@ def handle(pkt):
                     ts["syn"] += 1
             elif STEALTH_SCAN and flags in STEALTH_FLAGS:
                 st["stealth_ports"].add(pkt[TCP].dport)
+        if ICMP_FLOOD and ICMP in pkt:
+            st["icmp_count"] += 1
     via = None
     if ARP_FILE and Ether in pkt:
         via = learn(pkt[Ether].src.lower(), pkt[IP].src, time.time())
@@ -329,6 +336,9 @@ def window_record(ip, st, start, end):
         rec["tripwire_hits"] = st["tripwire_hits"]
     if STEALTH_SCAN:
         rec["stealth_ports"] = len(st["stealth_ports"])
+    if ICMP_FLOOD:
+        rec["icmp_count"] = st["icmp_count"]
+        rec["icmp_per_second"] = round(st["icmp_count"] / WINDOW, 1)
     return rec
 
 

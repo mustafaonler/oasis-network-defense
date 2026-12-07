@@ -142,6 +142,11 @@ dc exec -T responder python3 src/unblock.py "$A3" >/dev/null; sleep 2
 T=$(now); dc exec -T --index 3 attacker nmap -Pn -sX -p 1-100 "$VICTIM" >/dev/null 2>&1; sleep "$SETTLE"
 expect_block "7 stealth scan" "$A3" stealth_scan "$T"
 
+say "Phase 8: $A4 is unblocked and launches an ICMP (ping) flood (1000 packets)"
+dc exec -T responder python3 src/unblock.py "$A4" >/dev/null; sleep 2
+T=$(now); dc exec -T --index 4 attacker hping3 -1 -c 1000 -i u1000 -q "$VICTIM" >/dev/null 2>&1; sleep "$SETTLE"
+expect_block "8 ICMP flood" "$A4" icmp_flood "$T"
+
 say "Throughout: the normal user"
 expect_quiet "user never blamed" "$T0" "$U"
 code=$(dc exec -T user curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://$VICTIM/")
