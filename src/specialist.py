@@ -24,6 +24,7 @@ NUM_KEYS = ("packet_count", "syn_count", "unique_ports", "unique_dst_ips",
 # Present only for some events (tripwire sensor, distributed rule); missing ones are left out.
 OPTIONAL_KEYS = ("tripwire_hits", "stealth_ports", "icmp_count", "icmp_per_second",
                  "udp_count", "udp_per_second", "udp_ports",
+                 "slow_scan_ports", "slow_scan_window_seconds",
                  "target_unique_ports", "distributed_sources",
                  "gw_impersonation", "binding_conflicts", "arp_claimed_ips")
 THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
@@ -33,6 +34,7 @@ THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
               "icmp_flood": {"min_icmp_per_second": 50},
               "udp_scan": {"min_udp_ports": 20},
               "udp_flood": {"min_udp_per_second": 50},
+              "slow_scan": {"min_slow_scan_ports": 20},
               "distributed_scan": {"min_target_unique_ports": 20, "min_sources": 2,
                                    "min_ports_per_source": 3},
               "arp_spoof": {"min_forged_arp_claims": 1}}
@@ -50,7 +52,7 @@ AGENTS = {"port_scan": "PortScanAgent", "syn_flood": "SynFloodAgent",
           "tripwire": "TripwireAgent", "distributed_scan": "DistributedScanAgent",
           "arp_spoof": "ArpSpoofAgent", "stealth_scan": "StealthScanAgent",
           "icmp_flood": "IcmpFloodAgent", "udp_scan": "UdpScanAgent",
-          "udp_flood": "UdpFloodAgent"}
+          "udp_flood": "UdpFloodAgent", "slow_scan": "SlowScanAgent"}
 
 COMMON = (
     "You are a specialist analyst in an autonomous network defense system. "
@@ -120,6 +122,12 @@ FOCUS = {
         "versus the rule threshold and versus the maximum seen in normal traffic (lab "
         "baseline normal_traffic_max_udp_per_second), the total udp_count, and whether the "
         "traffic concentrates on few ports (udp_ports). Lab DNS lookups are not counted."),
+    "slow_scan": (
+        "Your specialty is slow (spread-out) port scans. The attacker keeps each short "
+        "window under the one-window port-scan threshold, so slow_scan_ports is the number "
+        "of distinct ports the source probed over the last slow_scan_window_seconds. Judge "
+        "that count versus the threshold, and how it compares with the single-window "
+        "unique_ports; normal traffic touches about one port (lab baseline)."),
 }
 
 
@@ -285,6 +293,12 @@ def rule_opinion(atype, p):
         hit = rate >= t["min_udp_per_second"]
         why = (f"Saniyede {rate} UDP paketi görüldü, "
                f"kural eşiği {t['min_udp_per_second']}.")
+    elif atype == "slow_scan":
+        ports = e.get("slow_scan_ports") or 0
+        win = e.get("slow_scan_window_seconds") or 0
+        hit = ports >= t["min_slow_scan_ports"]
+        why = (f"{win} saniyede toplam {ports} farklı port yavaş yavaş yoklandı, "
+               f"kural eşiği {t['min_slow_scan_ports']}.")
     elif atype == "arp_spoof":
         forged = (e.get("gw_impersonation") or 0) + (e.get("binding_conflicts") or 0)
         hit = forged >= t["min_forged_arp_claims"]

@@ -157,6 +157,15 @@ dc exec -T responder python3 src/unblock.py "$A2" >/dev/null; sleep 2
 T=$(now); dc exec -T --index 2 attacker hping3 --udp -c 1000 -i u1000 -p 9999 -q "$VICTIM" >/dev/null 2>&1; sleep "$SETTLE"
 expect_block "10 UDP flood" "$A2" udp_flood "$T"
 
+say "Phase 11: $A3 is unblocked and scans slowly: 12 ports, pause, 12 more (each window under the limit)"
+dc exec -T responder python3 src/unblock.py "$A3" >/dev/null; sleep 2
+T=$(now)
+dc exec -T --index 3 attacker nmap -Pn -n -sS -p 1000-1011 "$VICTIM" >/dev/null 2>&1
+sleep "$SETTLE"                                      # a new sensor window, same 60 s sliding window
+dc exec -T --index 3 attacker nmap -Pn -n -sS -p 2000-2011 "$VICTIM" >/dev/null 2>&1
+sleep "$SETTLE"
+expect_block "11 slow scan" "$A3" slow_scan "$T"
+
 say "Throughout: the normal user"
 expect_quiet "user never blamed" "$T0" "$U"
 code=$(dc exec -T user curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://$VICTIM/")

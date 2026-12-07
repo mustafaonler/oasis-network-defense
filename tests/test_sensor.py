@@ -325,6 +325,42 @@ class Udp(unittest.TestCase):
         self.assertEqual(window_stats(), off)
 
 
+class SlowScan(unittest.TestCase):
+    def setUp(self):
+        sensor.stats.clear()
+        self.saved = sensor.SLOW_SCAN
+
+    def tearDown(self):
+        sensor.SLOW_SCAN = self.saved
+        sensor.stats.clear()
+
+    def record(self):
+        return sensor.window_record("10.0.1.5", sensor.stats["10.0.1.5"], 0, 5)
+
+    def test_vm_has_no_port_list(self):
+        sensor.SLOW_SCAN = False
+        for p in [IP(src="10.0.1.5", dst="10.0.2.10") / TCP(dport=p, flags="S")
+                  for p in range(1000, 1010)]:
+            sensor.handle(p)
+        self.assertNotIn("syn_port_list", self.record())
+
+    def test_emits_sorted_syn_ports(self):
+        sensor.SLOW_SCAN = True
+        for p in [IP(src="10.0.1.5", dst="10.0.2.10") / TCP(dport=p, flags="S")
+                  for p in (1005, 1001, 1003)]:
+            sensor.handle(p)
+        rec = self.record()
+        self.assertEqual(rec["syn_port_list"], [1001, 1003, 1005])
+        self.assertEqual(rec["unique_ports"], 3)
+
+    def test_list_capped(self):
+        sensor.SLOW_SCAN = True
+        for p in [IP(src="10.0.1.5", dst="10.0.2.10") / TCP(dport=p, flags="S")
+                  for p in range(1, 200)]:            # 199 distinct ports
+            sensor.handle(p)
+        self.assertEqual(len(self.record()["syn_port_list"]), sensor.SLOW_SCAN_LIST_CAP)
+
+
 class Targets(unittest.TestCase):
     def setUp(self):
         sensor.stats.clear()

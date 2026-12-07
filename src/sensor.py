@@ -63,6 +63,13 @@ ICMP_FLOOD = bool(os.environ.get("OASIS_ICMP_FLOOD"))
 # no such fields, behaviour unchanged.
 UDP_WATCH = bool(os.environ.get("OASIS_UDP_WATCH"))
 
+# Slow / spread-out port scan: a scan kept under the single-window port threshold by
+# probing only a few ports per window. When OASIS_SLOW_SCAN is set we also emit the
+# window's distinct SYN destination ports (syn_port_list, capped), so the detector can
+# union them over a longer sliding window. Unset (VM): no such field.
+SLOW_SCAN = bool(os.environ.get("OASIS_SLOW_SCAN"))
+SLOW_SCAN_LIST_CAP = 100   # a bigger single-window scan already triggers the port_scan rule
+
 # Per-target view for distributed scans: for every destination, which sources sent SYNs
 # to how many distinct ports in the window. Written only for targets that at least two
 # sources touched (the only case the distributed rule looks at). Unset (VM): off.
@@ -356,6 +363,8 @@ def window_record(ip, st, start, end):
         rec["udp_count"] = st["udp_count"]
         rec["udp_per_second"] = round(st["udp_count"] / WINDOW, 1)
         rec["udp_ports"] = len(st["udp_ports"])
+    if SLOW_SCAN:
+        rec["syn_port_list"] = sorted(st["syn_ports"])[:SLOW_SCAN_LIST_CAP]
     return rec
 
 

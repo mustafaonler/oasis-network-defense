@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OASIS detector v1: rule-based Port Scan, SYN Flood, ICMP flood, UDP scan/flood, tripwire, stealth scan and distributed scan detection.
+"""OASIS detector v1: rule-based Port Scan, SYN Flood, ICMP flood, UDP scan/flood, tripwire, stealth scan, slow scan and distributed scan detection.
 
 Per-source rules are checked in order and the first match wins: a big scan that also
 touches a tripwire port is reported as the more telling port_scan. The distributed rule
@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime
 
 WINDOWS_FILE = "data/windows.jsonl"
 ALERTS_FILE = "data/alerts.jsonl"
@@ -21,6 +22,12 @@ STEALTH_SCAN_MIN_PORTS = 20   # distinct ports hit with NULL/FIN/XMAS flags in o
 ICMP_FLOOD_MIN_RATE = 50      # ICMP packets per second from one source (ping flood)
 UDP_SCAN_MIN_PORTS = 20       # distinct UDP ports probed in one window (nmap -sU)
 UDP_FLOOD_MIN_RATE = 50       # UDP packets per second from one source (UDP flood)
+# Slow scan: distinct SYN ports a source probes over a sliding window wider than one
+# sensor window, to catch a scan kept under PORT_SCAN_MIN_PORTS per window (OASIS_SLOW_SCAN).
+SLOW_SCAN = bool(os.environ.get("OASIS_SLOW_SCAN"))   # unset (VM): rule off
+SLOW_SCAN_WINDOW_SECONDS = 60
+SLOW_SCAN_MIN_PORTS = PORT_SCAN_MIN_PORTS   # same 20 ports, just spread over time
+_slow_scan = {}   # source_ip -> list of (window_end_epoch, frozenset(ports)) in the last window
 # Distributed scan: the same 20 ports of one target, split over several sources.
 DIST_MIN_PORTS = PORT_SCAN_MIN_PORTS
 DIST_MIN_SOURCE_PORTS = 3     # a source counts as a contributor from 3 ports (a user hits 1)
@@ -32,6 +39,27 @@ ARP_SPOOF_MIN = 1             # one forged claim is enough: normal hosts never s
 # Sources that never raise alerts; OASIS_WHITELIST (comma-separated) overrides.
 WHITELIST = {h.strip() for h in os.environ.get("OASIS_WHITELIST", "10.0.1.1").split(",")
              if h.strip()}
+
+
+def _rec_epoch(rec):
+    return datetime.fromisoformat(rec["window_end"]).timestamp()
+
+
+def slow_scan_union(ip, ports, now):
+    """Record this window's ports for ip, drop entries older than the sliding window,
+    and return the set of distinct ports seen from ip across it."""
+    hist = _slow_scan.setdefault(ip, [])
+    if ports:
+        hist.append((now, frozenset(ports)))
+    cutoff = now - SLOW_SCAN_WINDOW_SECONDS
+    hist[:] = [(t, p) for t, p in hist if t >= cutoff]
+    if not hist:
+        _slow_scan.pop(ip, None)
+        return set()
+    union = set()
+    for _, p in hist:
+        union |= p
+    return union
 
 
 def check(rec):
@@ -106,6 +134,23 @@ def check(rec):
                       f"(threshold {UDP_FLOOD_MIN_RATE} UDP/s)",
             "evidence": rec,
         }
+    # Slow scan: reached only when no single-window rule fired, so every window folded in
+    # here already stayed under PORT_SCAN_MIN_PORTS. Union their ports over the wider window.
+    if SLOW_SCAN and "syn_port_list" in rec:
+        ports = slow_scan_union(rec["source_ip"], rec["syn_port_list"], _rec_epoch(rec))
+        if len(ports) >= SLOW_SCAN_MIN_PORTS:
+            ev = dict(rec)
+            ev["slow_scan_ports"] = len(ports)
+            ev["slow_scan_window_seconds"] = SLOW_SCAN_WINDOW_SECONDS
+            return {
+                "time": rec["window_end"],
+                "source_ip": rec["source_ip"],
+                "attack_type": "slow_scan",
+                "reason": f"{len(ports)} distinct ports probed over {SLOW_SCAN_WINDOW_SECONDS}s "
+                          f"(threshold {SLOW_SCAN_MIN_PORTS}), no single window reached "
+                          f"{PORT_SCAN_MIN_PORTS}",
+                "evidence": ev,
+            }
     return None
 
 

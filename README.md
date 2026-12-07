@@ -195,6 +195,7 @@ bash scripts/scenario.sh
 | 8 | a4 is unblocked and launches an ICMP (ping) flood (`hping3 -1`, 1000 packets) | `icmp_flood`, a4 blocked |
 | 9 | a5 is unblocked and runs a UDP port scan (`nmap -sU`, 150 ports) | `udp_scan`, a5 blocked |
 | 10 | a2 is unblocked and launches a UDP flood (`hping3 --udp`, 1000 packets to one port) | `udp_flood`, a2 blocked |
+| 11 | a3 is unblocked and scans slowly: 12 ports, pause, 12 more (each window under the limit) | `slow_scan`, a3 blocked |
 | all | The normal user | never blamed, still gets HTTP 200 |
 
 The `user` service only exists in the `scenario` compose profile, so a normal
@@ -625,6 +626,23 @@ Without the variable (VM) the fields are absent and nothing changes. `UdpScanAge
 | L4 | Live: `hping3 --udp -c 1000 -i u1000 -p 9999` | `udp_ports` 1, `udp_per_second` 200, `udp_count` 1000 → `udp_flood` |
 | S | Scenario with the new phases 9 and 10 | `udp_scan` and `udp_flood` blocks in both runs, all checks PASS |
 
+### Slow (spread-out) scan
+
+The `port_scan` rule only sees one 5-second window, so an attacker who probes a few ports
+per window and pauses never reaches 20 in any single window and slips through. With
+`OASIS_SLOW_SCAN` set, the sensor also emits the window's distinct SYN destination ports
+(`syn_port_list`, capped at 100 — a bigger single window is already a `port_scan`). The
+detector keeps, per source, the ports seen over a 60-second sliding window and raises
+`slow_scan` (risk medium) when their union reaches 20. The union is built only from windows
+where no other rule fired, so a window that is itself a `port_scan` is never folded in and
+there is no double-reporting. `SlowScanAgent` gives the second opinion.
+
+| # | Test | Result |
+|---|---|---|
+| U13 | Unit tests: sensor emits the sorted SYN-port list, capped, none in the VM (3); detector accumulates two small windows to a block, same ports do not add up, entries expire after 60 s, a big single window stays `port_scan`, whitelist, rule off in the VM, count/reason kept (8) | Pass (sensor 24/24, detector 44/44) |
+| L5 | Live: `nmap -sS -p 1000-1011` then (next window) `-p 2000-2011` | `unique_ports` 12 per window, `slow_scan_ports` 24 over 60 s → `slow_scan`; explainer and `SlowScanAgent` both `(verified)` |
+| S | Scenario with the new phase 11 | `slow_scan` block, all checks PASS |
+
 ### Dashboard: unblock button
 
 | # | Test | Result |
@@ -669,9 +687,12 @@ Without the variable (VM) the fields are absent and nothing changes. `UdpScanAge
   neighbour discovery is not covered. The specialist payload's lab baseline is shared by
   all attack types, so ARP and tripwire baseline numbers also appear for other events.
   One LLM explanation translated "binding conflict" as "bağışıklık çakışması" (wrong word).
-- **Only nine detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
-  spoofing, stealth scan, ICMP flood, UDP scan, UDP flood). There is no detection
+- **Only ten detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
+  spoofing, stealth scan, ICMP flood, UDP scan, UDP flood, slow scan). There is no detection
   for application-layer attacks, brute force and similar attacks.
+- **Slow-scan limits.** The sliding window is 60 s, so a scan spread even more thinly (under
+  20 distinct ports per minute) still stays under the threshold; and it unions SYN ports
+  only, so a slow scan that uses stealth or UDP probes is handled by those rules instead.
 - **Stealth-scan limits.** It catches the three classic flag patterns (NULL, FIN, XMAS)
   only; an ACK or Maimon (FIN+ACK) scan uses flags that also appear in normal traffic and
   is not flagged, and a very slow stealth scan (few ports per window) stays under the
@@ -796,11 +817,13 @@ Without the variable (VM) the fields are absent and nothing changes. `UdpScanAge
 - UDP scan and flood (`OASIS_UDP_WATCH`): UDP ports and rate counted per source (lab-DNS
   excluded), `udp_scan` (risk medium) at 20 ports and `udp_flood` (risk high) at 50 UDP/s;
   `UdpScanAgent` and `UdpFloodAgent`; scenario phases 9 and 10
+- Slow scan rule (`OASIS_SLOW_SCAN`): the sensor emits each window's SYN port list and the
+  detector unions them over a 60 s sliding window, `slow_scan` (risk medium) at 20 ports, so
+  a scan kept under the one-window limit is still caught; `SlowScanAgent`; scenario phase 11
 
 ### Planned
 
 - Update the default Gemini model before the `gemini-2.5-flash` shutdown
-- Longer sliding window per target, to catch scans spread over several windows
 - Lab baseline per attack type in the specialist payload
 - Further README and documentation edits
 

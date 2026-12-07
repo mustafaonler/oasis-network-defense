@@ -7,6 +7,7 @@ The OASIS_* variables must be unset, so the VM whitelist is used.
 import os
 import sys
 import unittest
+from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 for k in [k for k in os.environ if k.startswith("OASIS_")]:
@@ -127,6 +128,66 @@ class Rules(unittest.TestCase):
         alert = detector.check(window(udp_per_second=200.0, udp_ports=2))
         self.assertEqual(alert["evidence"]["udp_per_second"], 200.0)
         self.assertIn("UDP", alert["reason"])
+
+
+_SLOW_BASE = datetime(2020, 1, 1, 0, 0, 0)
+
+
+def swin(secs, ports):
+    """A window record ending `secs` seconds after a fixed base, carrying a SYN port list."""
+    ts = (_SLOW_BASE + timedelta(seconds=secs)).isoformat(timespec="seconds")
+    return window(window_start=ts, window_end=ts, unique_ports=len(ports),
+                  syn_port_list=sorted(ports))
+
+
+class SlowScan(unittest.TestCase):
+    def setUp(self):
+        self.saved = detector.SLOW_SCAN
+        detector.SLOW_SCAN = True
+        detector._slow_scan.clear()
+
+    def tearDown(self):
+        detector.SLOW_SCAN = self.saved
+        detector._slow_scan.clear()
+
+    def test_two_small_windows_accumulate(self):
+        self.assertIsNone(kind(swin(0, range(1000, 1012))))        # 12 ports, no alert yet
+        self.assertEqual(kind(swin(6, range(2000, 2012))), "slow_scan")   # +12 = 24 over 6 s
+
+    def test_same_ports_do_not_accumulate(self):
+        self.assertIsNone(kind(swin(0, range(1000, 1015))))        # 15 ports
+        self.assertIsNone(kind(swin(6, range(1000, 1015))))        # same 15 ports: union 15
+
+    def test_recent_ports_still_accumulate(self):
+        self.assertIsNone(kind(swin(0, range(1000, 1012))))        # 12 ports at t=0
+        self.assertEqual(kind(swin(59, range(2000, 2012))), "slow_scan")  # 59 s < 60 s: still 24
+
+    def test_old_ports_expire(self):
+        self.assertIsNone(kind(swin(0, range(1000, 1012))))        # 12 ports at t=0
+        self.assertIsNone(kind(swin(61, range(2000, 2012))))       # 61 s > 60 s: t=0 pruned, only 12
+
+    def test_single_big_window_is_port_scan_not_slow(self):
+        self.assertEqual(kind(swin(0, range(1000, 1030))), "port_scan")   # 30 in one window
+        # that window was not folded into the slow-scan history (returned early)
+        self.assertIsNone(kind(swin(6, range(2000, 2005))))        # only 5 new ports: union 5
+
+    def test_vm_without_slow_scan_off(self):
+        detector.SLOW_SCAN = False
+        self.assertIsNone(kind(swin(0, range(1000, 1012))))
+        self.assertIsNone(kind(swin(6, range(2000, 2012))))        # no accumulation when off
+
+    def test_whitelisted_source_never_alerts(self):
+        r1 = swin(0, range(1000, 1012)); r1["source_ip"] = "10.0.1.1"
+        r2 = swin(6, range(2000, 2012)); r2["source_ip"] = "10.0.1.1"
+        self.assertIsNone(kind(r1))
+        self.assertIsNone(kind(r2))
+
+    def test_alert_keeps_count_and_reason(self):
+        kind(swin(0, range(1000, 1012)))
+        alert = detector.check(swin(6, range(2000, 2012)))
+        self.assertEqual(alert["evidence"]["slow_scan_ports"], 24)
+        self.assertEqual(alert["evidence"]["slow_scan_window_seconds"], 60)
+        self.assertIn("60s", alert["reason"])
 
 
 def target(per_source):
