@@ -22,11 +22,12 @@ WINDOW_SECONDS = 5
 NUM_KEYS = ("packet_count", "syn_count", "unique_ports", "unique_dst_ips",
             "syn_per_second")
 # Present only for some events (tripwire sensor, distributed rule); missing ones are left out.
-OPTIONAL_KEYS = ("tripwire_hits", "target_unique_ports", "distributed_sources",
+OPTIONAL_KEYS = ("tripwire_hits", "stealth_ports", "target_unique_ports", "distributed_sources",
                  "gw_impersonation", "binding_conflicts", "arp_claimed_ips")
 THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
               "syn_flood": {"min_syn_per_second": 50},
               "tripwire": {"min_tripwire_hits": 1},
+              "stealth_scan": {"min_stealth_ports": 20},
               "distributed_scan": {"min_target_unique_ports": 20, "min_sources": 2,
                                    "min_ports_per_source": 3},
               "arp_spoof": {"min_forged_arp_claims": 1}}
@@ -35,10 +36,11 @@ LAB_BASELINE = {"normal_traffic_max_syn_per_second": 3.6,
                 "normal_traffic_unique_ports": 1,
                 "small_scan_ports_that_raised_no_alert": 15,
                 "normal_traffic_tripwire_hits": 0,
+                "normal_traffic_stealth_ports": 0,
                 "normal_traffic_forged_arp_claims": 0}
 AGENTS = {"port_scan": "PortScanAgent", "syn_flood": "SynFloodAgent",
           "tripwire": "TripwireAgent", "distributed_scan": "DistributedScanAgent",
-          "arp_spoof": "ArpSpoofAgent"}
+          "arp_spoof": "ArpSpoofAgent", "stealth_scan": "StealthScanAgent"}
 
 COMMON = (
     "You are a specialist analyst in an autonomous network defense system. "
@@ -86,6 +88,13 @@ FOCUS = {
         "another host was using), arp_claimed_ips, and whether this looks like a deliberate "
         "interception attempt or a misconfiguration. Normal hosts send no forged ARP "
         "(lab baseline)."),
+    "stealth_scan": (
+        "Your specialty is stealth scans (NULL, FIN and XMAS scans). These send TCP "
+        "packets with flag combinations a real connection never uses, to map open ports "
+        "while avoiding the SYN that normal scan rules catch. Judge: stealth_ports (how "
+        "many distinct ports were probed this way in one window) versus the threshold, and "
+        "whether this looks like deliberate evasive reconnaissance. Normal traffic produces "
+        "no such packets (lab baseline normal_traffic_stealth_ports is 0)."),
 }
 
 
@@ -231,6 +240,11 @@ def rule_opinion(atype, p):
         hit = total >= t["min_target_unique_ports"]
         why = (f"{e.get('distributed_sources')} kaynak birlikte {total} farklı portu yokladı, "
                f"bu kaynağın payı {e.get('unique_ports')}; kural eşiği {t['min_target_unique_ports']}.")
+    elif atype == "stealth_scan":
+        ports = e.get("stealth_ports") or 0
+        hit = ports >= t["min_stealth_ports"]
+        why = (f"{ports} farklı port NULL/FIN/XMAS bayraklarıyla yoklandı, "
+               f"kural eşiği {t['min_stealth_ports']}.")
     elif atype == "arp_spoof":
         forged = (e.get("gw_impersonation") or 0) + (e.get("binding_conflicts") or 0)
         hit = forged >= t["min_forged_arp_claims"]

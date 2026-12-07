@@ -41,6 +41,15 @@ def parse_ports(text):
 _tw = os.environ.get("OASIS_TRIPWIRE_PORTS")
 TRIPWIRE_PORTS = parse_ports(_tw) if _tw else None
 
+# Stealth scans (nmap -sF/-sN/-sX) send TCP packets with flag patterns a real
+# connection never uses, hoping to map ports without a SYN that our SYN rules catch:
+#   NULL = no flags (0x00), FIN = FIN only (0x01), XMAS = FIN+PSH+URG (0x29).
+# A normal teardown is FIN+ACK (0x11), so none of these match benign traffic.
+# When OASIS_STEALTH_SCAN is set we count the distinct ports hit this way per source
+# (stealth_ports). Unset (VM): no such field, behaviour unchanged.
+STEALTH_SCAN = bool(os.environ.get("OASIS_STEALTH_SCAN"))
+STEALTH_FLAGS = {0x00, 0x01, 0x29}
+
 # Per-target view for distributed scans: for every destination, which sources sent SYNs
 # to how many distinct ports in the window. Written only for targets that at least two
 # sources touched (the only case the distributed rule looks at). Unset (VM): off.
@@ -86,7 +95,7 @@ def find_iface():
 
 def new_stats():
     return {"packet_count": 0, "syn_count": 0, "dst_ips": set(), "syn_ports": set(),
-            "tripwire_hits": 0}
+            "tripwire_hits": 0, "stealth_ports": set()}
 
 
 stats = defaultdict(new_stats)
@@ -197,6 +206,8 @@ def handle(pkt):
                     ts = targets[pkt[IP].dst][pkt[IP].src]
                     ts["ports"].add(syn_port)
                     ts["syn"] += 1
+            elif STEALTH_SCAN and flags in STEALTH_FLAGS:
+                st["stealth_ports"].add(pkt[TCP].dport)
     via = None
     if ARP_FILE and Ether in pkt:
         via = learn(pkt[Ether].src.lower(), pkt[IP].src, time.time())
@@ -316,6 +327,8 @@ def window_record(ip, st, start, end):
     }
     if TRIPWIRE_PORTS:
         rec["tripwire_hits"] = st["tripwire_hits"]
+    if STEALTH_SCAN:
+        rec["stealth_ports"] = len(st["stealth_ports"])
     return rec
 
 

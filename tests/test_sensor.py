@@ -175,6 +175,54 @@ class Tripwire(unittest.TestCase):
                 sensor.parse_ports(bad)
 
 
+def stealth_packets():
+    src = "10.0.1.5"
+    return [IP(src=src, dst="10.0.2.10") / TCP(dport=p, flags="F") for p in range(1, 11)]    \
+         + [IP(src=src, dst="10.0.2.10") / TCP(dport=p, flags="") for p in range(11, 21)]    \
+         + [IP(src=src, dst="10.0.2.10") / TCP(dport=p, flags="FPU") for p in range(21, 31)] \
+         + [IP(src=src, dst="10.0.2.10") / TCP(dport=80, flags="S"),        # normal SYN
+            IP(src=src, dst="10.0.2.10") / TCP(dport=80, flags="SA"),       # SYN/ACK
+            IP(src=src, dst="10.0.2.10") / TCP(dport=80, flags="FA"),       # normal teardown
+            IP(src=src, dst="10.0.2.10") / UDP(dport=80)]                   # not TCP
+
+
+class Stealth(unittest.TestCase):
+    def setUp(self):
+        sensor.stats.clear()
+        self.saved = sensor.STEALTH_SCAN
+
+    def tearDown(self):
+        sensor.STEALTH_SCAN = self.saved
+        sensor.stats.clear()
+
+    def record(self):
+        return sensor.window_record("10.0.1.5", sensor.stats["10.0.1.5"], 0, 5)
+
+    def test_vm_has_no_stealth_field(self):
+        sensor.STEALTH_SCAN = False
+        for p in stealth_packets():
+            sensor.handle(p)
+        rec = self.record()
+        self.assertNotIn("stealth_ports", rec)
+
+    def test_counts_null_fin_xmas_ports(self):
+        sensor.STEALTH_SCAN = True
+        for p in stealth_packets():
+            sensor.handle(p)
+        rec = self.record()
+        self.assertEqual(rec["stealth_ports"], 30)       # 10 FIN + 10 NULL + 10 XMAS
+        self.assertEqual(rec["syn_count"], 1)            # only the one normal SYN
+        self.assertEqual(rec["unique_ports"], 1)         # SYN/FIN+ACK/etc not counted as scan
+
+    def test_normal_teardown_not_stealth(self):
+        sensor.STEALTH_SCAN = True
+        # FIN+ACK (0x11) is a normal connection close, never a stealth probe
+        for p in [IP(src="10.0.1.5", dst="10.0.2.10") / TCP(dport=p, flags="FA")
+                  for p in range(1, 31)]:
+            sensor.handle(p)
+        self.assertEqual(self.record()["stealth_ports"], 0)
+
+
 class Targets(unittest.TestCase):
     def setUp(self):
         sensor.stats.clear()

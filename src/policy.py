@@ -10,8 +10,10 @@ No firewall code here, so the LLM agents can import it without loading nft logic
 # (3+ ports), so it also starts low and escalates on repeats.
 # arp_spoof: a forged ARP claim is unambiguous and enables a man-in-the-middle
 # (reading or changing other hosts' traffic), so it starts at the 30-minute step.
+# stealth_scan: NULL/FIN/XMAS probing is reconnaissance like port_scan (mapping open
+# ports while trying to dodge SYN-based rules), so it shares the same medium start.
 RISK = {"port_scan": "medium", "syn_flood": "high", "tripwire": "medium",
-        "distributed_scan": "medium", "arp_spoof": "high"}
+        "distributed_scan": "medium", "arp_spoof": "high", "stealth_scan": "medium"}
 START_STEP = {"medium": 0, "high": 1}
 LADDER = [300, 1800, None]   # seconds; None = until removed manually
 REPEAT_WINDOW = 3600         # seconds: a repeat offender escalates

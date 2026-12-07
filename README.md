@@ -191,6 +191,7 @@ bash scripts/scenario.sh
 | 4 | Two more IPs (a3, a4) split a scan, 10 ports each, no tripwire port | `distributed_scan`, a3 and a4 blocked |
 | 5 | The admin unblocks a1, which starts a SYN flood (3000 SYN) | `syn_flood`, a1 blocked again |
 | 6 | MITM attempt: a5 tells the gateway that the user's IP is at a5's MAC (3 forged ARP replies) | `arp_spoof`, a5 blocked, the gateway's entry for the user back at the user's real MAC |
+| 7 | a3 is unblocked and tries a stealth scan (`nmap -sX`, XMAS flags) to dodge the SYN rules | `stealth_scan`, a3 blocked |
 | all | The normal user | never blamed, still gets HTTP 200 |
 
 The `user` service only exists in the `scenario` compose profile, so a normal
@@ -563,6 +564,28 @@ The user got 45 / 45 HTTP 200: the attack and the defense never broke its traffi
 In the browser, the purple path and both tags appeared during the attack and the looping
 dots stopped with the block.
 
+### Stealth scans (NULL / FIN / XMAS)
+
+A port scan does not have to use SYN. `nmap -sN` (no flags), `-sF` (FIN only) and `-sX`
+(FIN+PSH+URG, "XMAS") send TCP packets with flag combinations a real connection never
+uses, hoping to map open ports while slipping past rules that only watch SYN. A normal
+connection close is FIN+ACK (`0x11`), so none of these three patterns (`0x00`, `0x01`,
+`0x29`) ever appears in benign traffic.
+
+With `OASIS_STEALTH_SCAN` set, the sensor counts, per source and per window, the distinct
+ports hit with one of these flag patterns (`stealth_ports`). The detector raises
+`stealth_scan` (risk medium, like `port_scan`) when that count reaches 20 in a window. The
+SYN rules are untouched, so a window that mixes a real scan and stealth probes is still
+reported as `port_scan` (checked first). Without the variable (VM) the field is absent and
+nothing changes. Only the count reaches the LLM; `StealthScanAgent` gives the second
+opinion and the explainer describes the evasion in Turkish.
+
+| # | Test | Result |
+|---|---|---|
+| U10 | Unit tests: sensor counts NULL/FIN/XMAS ports, ignores SYN/SYN-ACK/FIN-ACK and non-TCP, no field in the VM (3); detector rule at and below the threshold, `port_scan` wins when both present, whitelist, VM window without the field, evidence/reason kept (6) | Pass (sensor 15/15, detector 21/21) |
+| L1 | Live: `nmap -sX -p 1-100` against the victim | `stealth_ports` 100, `syn_count` 0, `stealth_scan` block 5 min; explainer and `StealthScanAgent` both `(verified)` with the right reason |
+| S | Scenario with the new phase 7, run twice | Phase 7 `stealth_scan` block in every run, LLM 7/7 verified; one back-to-back run hit a transient `user`-service readiness failure (ARP repair + browse, unrelated to stealth), 12/12 again after a short settle |
+
 ### Dashboard: unblock button
 
 | # | Test | Result |
@@ -607,9 +630,13 @@ dots stopped with the block.
   neighbour discovery is not covered. The specialist payload's lab baseline is shared by
   all attack types, so ARP and tripwire baseline numbers also appear for other events.
   One LLM explanation translated "binding conflict" as "bağışıklık çakışması" (wrong word).
-- **Only five detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
-  spoofing). There is no detection
+- **Only six detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
+  spoofing, stealth scan). There is no detection
   for UDP floods, application-layer attacks, brute force and similar attacks.
+- **Stealth-scan limits.** It catches the three classic flag patterns (NULL, FIN, XMAS)
+  only; an ACK or Maimon (FIN+ACK) scan uses flags that also appear in normal traffic and
+  is not flagged, and a very slow stealth scan (few ports per window) stays under the
+  threshold, the same blind spot the SYN port-scan rule has.
 - **One direction only.** The sensor watches traffic from `attacker-net`. Traffic that
   starts on the victim side is not analyzed. The lab is IPv4 only; IPv6 is dropped.
 - **Small blind spot from the DNS fix.** In the Docker lab, packets to the gateway on
@@ -722,6 +749,9 @@ dots stopped with the block.
   poisoned hosts with gratuitous ARP
 - Scenario script (`scripts/scenario.sh`): normal user plus a staged attack chain with IP
   hopping, checked phase by phase, PASS/FAIL report; `user` service in a compose profile
+- Stealth scan rule (`OASIS_STEALTH_SCAN`): NULL/FIN/XMAS flag probes counted per source
+  and blocked at 20 ports in a window, so a scan that avoids SYN is still caught;
+  `StealthScanAgent` for the specialist; scenario phase 7
 
 ### Planned
 

@@ -137,6 +137,11 @@ done
 if echo "$entry" | grep -q "$U_MAC"; then record "6 gateway ARP repaired" "user at $U_MAC" "${entry:0:40}" 1
 else record "6 gateway ARP repaired" "user at $U_MAC" "${entry:-no entry}" 0; fi
 
+say "Phase 7: $A3 is unblocked and tries a stealth scan (nmap -sX, XMAS flags) to dodge the SYN rules"
+dc exec -T responder python3 src/unblock.py "$A3" >/dev/null; sleep 2
+T=$(now); dc exec -T --index 3 attacker nmap -Pn -sX -p 1-100 "$VICTIM" >/dev/null 2>&1; sleep "$SETTLE"
+expect_block "7 stealth scan" "$A3" stealth_scan "$T"
+
 say "Throughout: the normal user"
 expect_quiet "user never blamed" "$T0" "$U"
 code=$(dc exec -T user curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://$VICTIM/")

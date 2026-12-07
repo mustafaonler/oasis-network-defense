@@ -21,11 +21,12 @@ MODELS = {"gemini": os.environ.get("OASIS_MODEL", "gemini-2.5-flash"),
 NUM_KEYS = ("packet_count", "syn_count", "unique_ports", "unique_dst_ips",
             "syn_per_second")
 # Present only for some events (tripwire sensor, distributed rule); missing ones are left out.
-OPTIONAL_KEYS = ("tripwire_hits", "target_unique_ports", "distributed_sources",
+OPTIONAL_KEYS = ("tripwire_hits", "stealth_ports", "target_unique_ports", "distributed_sources",
                  "gw_impersonation", "binding_conflicts", "arp_claimed_ips")
 THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
               "syn_flood": {"min_syn_per_second": 50},
               "tripwire": {"min_tripwire_hits": 1},
+              "stealth_scan": {"min_stealth_ports": 20},
               "distributed_scan": {"min_target_unique_ports": 20, "min_sources": 2,
                                    "min_ports_per_source": 3},
               "arp_spoof": {"min_forged_arp_claims": 1}}
@@ -38,6 +39,9 @@ SYSTEM = (
     "and each prior_blocks_last_hour moves the source one step up ladder_seconds "
     "(applied_step is the result). Give that reason for the duration. "
     "tripwire_hits counts connection attempts to ports where no lab service runs. "
+    "For stealth_scan (a NULL/FIN/XMAS scan), stealth_ports counts the distinct ports "
+    "probed with TCP flag combinations a real connection never uses, done to map open "
+    "ports while dodging the SYN rules. "
     "For distributed_scan, target_unique_ports is the number of distinct ports of one "
     "target probed by distributed_sources sources together, and unique_ports is this "
     "source's share. "
@@ -100,6 +104,11 @@ def template_text(p):
         why = (f"Tek bir 5 saniyelik pencerede tuzak portlara {e.get('tripwire_hits')} "
                f"bağlantı denemesi yapıldı (eşik {t.get('min_tripwire_hits')}). Bu portlarda "
                "laboratuvarda hiçbir servis çalışmadığı için deneme yoklama sayıldı.")
+    elif p["attack_type"] == "stealth_scan":
+        why = (f"Tek bir 5 saniyelik pencerede {e.get('stealth_ports')} farklı port NULL/FIN/XMAS "
+               f"bayraklarıyla yoklandı (eşik {t.get('min_stealth_ports')}). Normal bir bağlantı bu "
+               "bayrak birleşimlerini kullanmaz; bu, SYN kurallarından kaçmaya çalışan gizli bir "
+               "tarama (reconnaissance) belirtisidir.")
     elif p["attack_type"] == "distributed_scan":
         why = (f"Tek bir 5 saniyelik pencerede {e.get('distributed_sources')} kaynak aynı hedefin "
                f"toplam {e.get('target_unique_ports')} farklı portunu yokladı (eşik "

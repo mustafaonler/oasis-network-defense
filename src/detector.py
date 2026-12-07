@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OASIS detector v1: rule-based Port Scan, SYN Flood, tripwire and distributed scan detection.
+"""OASIS detector v1: rule-based Port Scan, SYN Flood, tripwire, stealth scan and distributed scan detection.
 
 Per-source rules are checked in order and the first match wins: a big scan that also
 touches a tripwire port is reported as the more telling port_scan. The distributed rule
@@ -17,6 +17,7 @@ ALERTS_FILE = "data/alerts.jsonl"
 PORT_SCAN_MIN_PORTS = 20      # distinct SYN ports in one window
 SYN_FLOOD_MIN_RATE = 50       # SYN per second from one source
 TRIPWIRE_MIN_HITS = 1         # one probe of a port with no service is enough
+STEALTH_SCAN_MIN_PORTS = 20   # distinct ports hit with NULL/FIN/XMAS flags in one window
 # Distributed scan: the same 20 ports of one target, split over several sources.
 DIST_MIN_PORTS = PORT_SCAN_MIN_PORTS
 DIST_MIN_SOURCE_PORTS = 3     # a source counts as a contributor from 3 ports (a user hits 1)
@@ -60,6 +61,16 @@ def check(rec):
             "attack_type": "tripwire",
             "reason": f"{rec['tripwire_hits']} connection attempt(s) to tripwire ports "
                       f"(threshold {TRIPWIRE_MIN_HITS})",
+            "evidence": rec,
+        }
+    # Only in windows from a sensor with stealth-scan counting on (absent in the VM: no alert).
+    if rec.get("stealth_ports", 0) >= STEALTH_SCAN_MIN_PORTS:
+        return {
+            "time": rec["window_end"],
+            "source_ip": rec["source_ip"],
+            "attack_type": "stealth_scan",
+            "reason": f"{rec['stealth_ports']} distinct ports probed with NULL/FIN/XMAS flags "
+                      f"in one window (threshold {STEALTH_SCAN_MIN_PORTS})",
             "evidence": rec,
         }
     return None
