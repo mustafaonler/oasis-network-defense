@@ -114,6 +114,7 @@ services:
       OASIS_ICMP_FLOOD: "1"                  # count ICMP packets per source (ping floods)
       OASIS_UDP_WATCH: "1"                   # count UDP packets/ports per source (scan + flood)
       OASIS_SLOW_SCAN: "1"                   # emit the window's SYN port list (slow-scan rule)
+      OASIS_ACK_SCAN: "1"                    # count ACK-only probed ports (nmap -sA)
       OASIS_TARGET_FILE: data/targets.jsonl  # per-target windows for the distributed rule
       OASIS_ARP_FILE: data/arp.jsonl         # forged ARP (MITM) findings per window
       OASIS_LIVE_FILE: data/live.json        # per-second summary for the dashboard (last 10 s)
@@ -128,6 +129,7 @@ services:
     environment:
       OASIS_WHITELIST: &whitelist_ips "10.10.1.1,10.10.1.254,10.10.2.1,10.10.2.254,10.10.2.10"
       OASIS_SLOW_SCAN: "1"                   # union per-source SYN ports over a 60 s sliding window
+      OASIS_HORIZONTAL_SCAN: "1"             # one source probing many hosts (unique_dst_ips)
       OASIS_TARGET_FILE: data/targets.jsonl  # distributed rule input (from the sensor)
       OASIS_ARP_FILE: data/arp.jsonl         # ARP spoofing rule input (from the sensor)
 

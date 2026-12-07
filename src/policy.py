@@ -15,10 +15,11 @@ No firewall code here, so the LLM agents can import it without loading nft logic
 # icmp_flood: a ping flood is a denial-of-service attack like syn_flood, so it is high.
 # udp_scan: reconnaissance like port_scan (medium). udp_flood: a denial of service (high).
 # slow_scan: a port scan spread over time, reconnaissance like port_scan (medium).
+# ack_scan / horizontal_scan: both reconnaissance like port_scan (medium).
 RISK = {"port_scan": "medium", "syn_flood": "high", "tripwire": "medium",
         "distributed_scan": "medium", "arp_spoof": "high", "stealth_scan": "medium",
         "icmp_flood": "high", "udp_scan": "medium", "udp_flood": "high",
-        "slow_scan": "medium"}
+        "slow_scan": "medium", "ack_scan": "medium", "horizontal_scan": "medium"}
 START_STEP = {"medium": 0, "high": 1}
 LADDER = [300, 1800, None]   # seconds; None = until removed manually
 REPEAT_WINDOW = 3600         # seconds: a repeat offender escalates

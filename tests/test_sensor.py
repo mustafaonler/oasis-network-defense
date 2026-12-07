@@ -361,6 +361,51 @@ class SlowScan(unittest.TestCase):
         self.assertEqual(len(self.record()["syn_port_list"]), sensor.SLOW_SCAN_LIST_CAP)
 
 
+def ack_packets():
+    src = "10.0.1.5"
+    out = [IP(src=src, dst="10.0.2.10") / TCP(dport=p, flags="A") for p in range(1, 26)]   # 25 ACK-only
+    out += [IP(src=src, dst="10.0.2.10") / TCP(dport=80, flags="PA")] * 3      # PSH-ACK (data): not counted
+    out += [IP(src=src, dst="10.0.2.10") / TCP(dport=22, flags="S")]           # SYN: not ACK
+    return out
+
+
+class AckScan(unittest.TestCase):
+    def setUp(self):
+        sensor.stats.clear()
+        self.saved = sensor.ACK_SCAN
+
+    def tearDown(self):
+        sensor.ACK_SCAN = self.saved
+        sensor.stats.clear()
+
+    def record(self):
+        return sensor.window_record("10.0.1.5", sensor.stats["10.0.1.5"], 0, 5)
+
+    def test_vm_has_no_ack_field(self):
+        sensor.ACK_SCAN = False
+        for p in ack_packets():
+            sensor.handle(p)
+        self.assertNotIn("ack_ports", self.record())
+
+    def test_counts_ack_only_ports(self):
+        sensor.ACK_SCAN = True
+        for p in ack_packets():
+            sensor.handle(p)
+        rec = self.record()
+        self.assertEqual(rec["ack_ports"], 25)       # 25 ACK-only ports; PSH-ACK and SYN excluded
+        self.assertEqual(rec["syn_count"], 1)
+
+    def test_other_fields_same_with_and_without_ack(self):
+        for p in packets():
+            sensor.handle(p)
+        off = window_stats()
+        sensor.stats.clear()
+        sensor.ACK_SCAN = True
+        for p in packets():
+            sensor.handle(p)
+        self.assertEqual(window_stats(), off)
+
+
 class Targets(unittest.TestCase):
     def setUp(self):
         sensor.stats.clear()

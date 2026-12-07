@@ -129,6 +129,54 @@ class Rules(unittest.TestCase):
         self.assertEqual(alert["evidence"]["udp_per_second"], 200.0)
         self.assertIn("UDP", alert["reason"])
 
+    def test_ack_scan_at_threshold(self):
+        self.assertEqual(kind(window(ack_ports=20)), "ack_scan")
+
+    def test_ack_scan_below_threshold(self):
+        self.assertIsNone(kind(window(ack_ports=19)))
+
+    def test_vm_window_without_ack_field(self):
+        self.assertIsNone(kind(window()))                        # no ack_ports field
+
+    def test_ack_whitelisted_source_never_alerts(self):
+        self.assertIsNone(kind(window(source_ip="10.0.1.1", ack_ports=100)))
+
+    def test_ack_alert_keeps_evidence_and_reason(self):
+        alert = detector.check(window(ack_ports=30))
+        self.assertEqual(alert["evidence"]["ack_ports"], 30)
+        self.assertIn("ACK-only", alert["reason"])
+
+
+class Horizontal(unittest.TestCase):
+    def setUp(self):
+        self.saved = detector.HORIZONTAL_SCAN
+        detector.HORIZONTAL_SCAN = True
+
+    def tearDown(self):
+        detector.HORIZONTAL_SCAN = self.saved
+
+    def test_at_threshold(self):
+        self.assertEqual(kind(window(unique_dst_ips=20)), "horizontal_scan")
+
+    def test_below_threshold(self):
+        self.assertIsNone(kind(window(unique_dst_ips=19)))
+
+    def test_off_in_vm(self):
+        detector.HORIZONTAL_SCAN = False
+        self.assertIsNone(kind(window(unique_dst_ips=50)))
+
+    def test_port_scan_wins(self):
+        # a vertical scan on many hosts: port_scan is more specific and checked first
+        self.assertEqual(kind(window(unique_ports=30, unique_dst_ips=50)), "port_scan")
+
+    def test_whitelisted_source_never_alerts(self):
+        self.assertIsNone(kind(window(source_ip="10.0.1.1", unique_dst_ips=50)))
+
+    def test_alert_keeps_evidence_and_reason(self):
+        alert = detector.check(window(unique_dst_ips=40))
+        self.assertEqual(alert["evidence"]["unique_dst_ips"], 40)
+        self.assertIn("distinct hosts", alert["reason"])
+
 
 _SLOW_BASE = datetime(2020, 1, 1, 0, 0, 0)
 

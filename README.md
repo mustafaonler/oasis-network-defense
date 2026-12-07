@@ -196,6 +196,8 @@ bash scripts/scenario.sh
 | 9 | a5 is unblocked and runs a UDP port scan (`nmap -sU`, 150 ports) | `udp_scan`, a5 blocked |
 | 10 | a2 is unblocked and launches a UDP flood (`hping3 --udp`, 1000 packets to one port) | `udp_flood`, a2 blocked |
 | 11 | a3 is unblocked and scans slowly: 12 ports, pause, 12 more (each window under the limit) | `slow_scan`, a3 blocked |
+| 12 | a4 is unblocked and runs an ACK scan (`nmap -sA`, 100 ports) | `ack_scan`, a4 blocked |
+| 13 | a5 is unblocked and runs a horizontal scan (port 80 across 10.10.2.1-30) | `horizontal_scan`, a5 blocked |
 | all | The normal user | never blamed, still gets HTTP 200 |
 
 The `user` service only exists in the `scenario` compose profile, so a normal
@@ -643,6 +645,30 @@ there is no double-reporting. `SlowScanAgent` gives the second opinion.
 | L5 | Live: `nmap -sS -p 1000-1011` then (next window) `-p 2000-2011` | `unique_ports` 12 per window, `slow_scan_ports` 24 over 60 s → `slow_scan`; explainer and `SlowScanAgent` both `(verified)` |
 | S | Scenario with the new phase 11 | `slow_scan` block, all checks PASS |
 
+### ACK scan and horizontal scan
+
+Two more reconnaissance rules in the same family as `port_scan` (both risk medium):
+
+- **`ack_scan`** (`nmap -sA`, used to map firewall rules): with `OASIS_ACK_SCAN` set, the
+  sensor counts distinct ports hit with an ACK-only packet (`ack_ports`); the detector fires
+  at 20. A real connection sends bare ACKs only to a port it already talks to, so ACKs
+  spread over many ports are a scan. (Limit: this keys on ACK-only packets to many ports; a
+  busy proxy or NAT that legitimately ACKs many server ports could look similar, which is
+  not the case in this isolated lab.)
+- **`horizontal_scan`** (one source, few ports, many hosts): with `OASIS_HORIZONTAL_SCAN`
+  set on the detector, it fires when `unique_dst_ips` (a field every window already carries)
+  reaches 20. `port_scan` and `syn_flood` are checked first, so a vertical scan or a fast
+  sweep keeps its more specific label.
+
+`AckScanAgent` and `HorizontalScanAgent` give the second opinion.
+
+| # | Test | Result |
+|---|---|---|
+| U14 | Unit tests: sensor counts ACK-only ports, excludes PSH-ACK/SYN, none in the VM, other fields unchanged (3); detector ack_scan and horizontal_scan at/below threshold, whitelist, horizontal off in the VM, port_scan wins, evidence/reason kept (11) | Pass (sensor 27/27, detector 55/55) |
+| L6 | Live: `nmap -sA -p 1-100` | `ack_ports` 100 → `ack_scan`; explainer and `AckScanAgent` both `(verified)` |
+| L7 | Live: `nmap -sS -p 80 10.10.2.1-30` | `unique_dst_ips` 30, `unique_ports` 1, 11.6 SYN/s → `horizontal_scan`; both agents `(verified)` |
+| S | Scenario with the new phases 12 and 13 | `ack_scan` and `horizontal_scan` blocks, all checks PASS |
+
 ### Dashboard: unblock button
 
 | # | Test | Result |
@@ -687,9 +713,10 @@ there is no double-reporting. `SlowScanAgent` gives the second opinion.
   neighbour discovery is not covered. The specialist payload's lab baseline is shared by
   all attack types, so ARP and tripwire baseline numbers also appear for other events.
   One LLM explanation translated "binding conflict" as "bağışıklık çakışması" (wrong word).
-- **Only ten detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
-  spoofing, stealth scan, ICMP flood, UDP scan, UDP flood, slow scan). There is no detection
-  for application-layer attacks, brute force and similar attacks.
+- **Only twelve detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
+  spoofing, stealth scan, ICMP flood, UDP scan, UDP flood, slow scan, ACK scan, horizontal
+  scan). There is no detection for application-layer attacks (e.g. Slowloris), brute force,
+  DNS floods, or a Maimon/FIN-ACK scan (whose flags match a normal connection close).
 - **Slow-scan limits.** The sliding window is 60 s, so a scan spread even more thinly (under
   20 distinct ports per minute) still stays under the threshold; and it unions SYN ports
   only, so a slow scan that uses stealth or UDP probes is handled by those rules instead.
@@ -820,6 +847,9 @@ there is no double-reporting. `SlowScanAgent` gives the second opinion.
 - Slow scan rule (`OASIS_SLOW_SCAN`): the sensor emits each window's SYN port list and the
   detector unions them over a 60 s sliding window, `slow_scan` (risk medium) at 20 ports, so
   a scan kept under the one-window limit is still caught; `SlowScanAgent`; scenario phase 11
+- ACK scan (`OASIS_ACK_SCAN`) and horizontal scan (`OASIS_HORIZONTAL_SCAN`): ACK-only probes
+  across 20 ports (`ack_scan`) and one source touching 20 hosts (`horizontal_scan`), both
+  risk medium; `AckScanAgent` and `HorizontalScanAgent`; scenario phases 12 and 13
 
 ### Planned
 

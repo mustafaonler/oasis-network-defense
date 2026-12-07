@@ -23,7 +23,7 @@ NUM_KEYS = ("packet_count", "syn_count", "unique_ports", "unique_dst_ips",
 # Present only for some events (tripwire sensor, distributed rule); missing ones are left out.
 OPTIONAL_KEYS = ("tripwire_hits", "stealth_ports", "icmp_count", "icmp_per_second",
                  "udp_count", "udp_per_second", "udp_ports",
-                 "slow_scan_ports", "slow_scan_window_seconds",
+                 "slow_scan_ports", "slow_scan_window_seconds", "ack_ports",
                  "target_unique_ports", "distributed_sources",
                  "gw_impersonation", "binding_conflicts", "arp_claimed_ips")
 THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
@@ -34,6 +34,8 @@ THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
               "udp_scan": {"min_udp_ports": 20},
               "udp_flood": {"min_udp_per_second": 50},
               "slow_scan": {"min_slow_scan_ports": 20},
+              "ack_scan": {"min_ack_ports": 20},
+              "horizontal_scan": {"min_dst_hosts": 20},
               "distributed_scan": {"min_target_unique_ports": 20, "min_sources": 2,
                                    "min_ports_per_source": 3},
               "arp_spoof": {"min_forged_arp_claims": 1}}
@@ -57,6 +59,9 @@ SYSTEM = (
     "For slow_scan (a port scan spread over time), slow_scan_ports is the number of distinct "
     "ports the source probed over slow_scan_window_seconds, while staying under the one-window "
     "limit each window (unique_ports). "
+    "For ack_scan (nmap -sA, firewall mapping), ack_ports is the number of distinct ports hit "
+    "with ACK-only packets. For horizontal_scan, unique_dst_ips is how many distinct hosts the "
+    "source probed. "
     "For distributed_scan, target_unique_ports is the number of distinct ports of one "
     "target probed by distributed_sources sources together, and unique_ports is this "
     "source's share. "
@@ -141,6 +146,15 @@ def template_text(p):
                f"{e.get('slow_scan_ports')} farklı portu yokladı (eşik {t.get('min_slow_scan_ports')}), "
                "her pencerede tek seferlik eşiğin altında kalarak. Taramayı zamana yayarak gizlemeye "
                "çalışan yavaş bir port taramasıdır.")
+    elif p["attack_type"] == "ack_scan":
+        why = (f"Tek bir 5 saniyelik pencerede {e.get('ack_ports')} farklı port yalnızca ACK "
+               f"bayraklı paketlerle yoklandı (eşik {t.get('min_ack_ports')}). Gerçek bir bağlantı "
+               "bare ACK'i yalnızca konuştuğu porta gönderir; bu, güvenlik duvarı kurallarını "
+               "haritalamaya yönelik bir ACK taramasıdır (nmap -sA).")
+    elif p["attack_type"] == "horizontal_scan":
+        why = (f"Tek bir 5 saniyelik pencerede tek kaynak {e.get('unique_dst_ips')} farklı hedef "
+               f"host'u yokladı (eşik {t.get('min_dst_hosts')}). Normal trafik tek bir host ile "
+               "konuşur; bu, bir servisin hangi makinede olduğunu bulmaya yönelik yatay taramadır.")
     elif p["attack_type"] == "distributed_scan":
         why = (f"Tek bir 5 saniyelik pencerede {e.get('distributed_sources')} kaynak aynı hedefin "
                f"toplam {e.get('target_unique_ports')} farklı portunu yokladı (eşik "

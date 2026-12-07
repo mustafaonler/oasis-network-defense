@@ -50,6 +50,12 @@ TRIPWIRE_PORTS = parse_ports(_tw) if _tw else None
 STEALTH_SCAN = bool(os.environ.get("OASIS_STEALTH_SCAN"))
 STEALTH_FLAGS = {0x00, 0x01, 0x29}
 
+# ACK scan (nmap -sA): probes with the ACK flag alone (0x10). A real connection sends bare
+# ACKs only to a port it is already talking to, so ACKs spread across many ports is a scan
+# (used to map firewall rules). When OASIS_ACK_SCAN is set we count the distinct ports hit
+# with an ACK-only packet (ack_ports). Unset (VM): no such field.
+ACK_SCAN = bool(os.environ.get("OASIS_ACK_SCAN"))
+
 # ICMP flood (ping flood, a denial-of-service attack): a burst of ICMP packets (mostly
 # echo requests) far above normal diagnostic pings. When OASIS_ICMP_FLOOD is set we count
 # ICMP packets per source (icmp_count -> icmp_per_second). Unset (VM): no such field.
@@ -116,7 +122,7 @@ def find_iface():
 def new_stats():
     return {"packet_count": 0, "syn_count": 0, "dst_ips": set(), "syn_ports": set(),
             "tripwire_hits": 0, "stealth_ports": set(), "icmp_count": 0,
-            "udp_count": 0, "udp_ports": set()}
+            "udp_count": 0, "udp_ports": set(), "ack_ports": set()}
 
 
 stats = defaultdict(new_stats)
@@ -230,6 +236,8 @@ def handle(pkt):
                     ts["syn"] += 1
             elif STEALTH_SCAN and flags in STEALTH_FLAGS:
                 st["stealth_ports"].add(pkt[TCP].dport)
+            elif ACK_SCAN and flags == 0x10:
+                st["ack_ports"].add(pkt[TCP].dport)
         if ICMP_FLOOD and ICMP in pkt:
             st["icmp_count"] += 1
         if UDP_WATCH and UDP in pkt and not dns:
@@ -365,6 +373,8 @@ def window_record(ip, st, start, end):
         rec["udp_ports"] = len(st["udp_ports"])
     if SLOW_SCAN:
         rec["syn_port_list"] = sorted(st["syn_ports"])[:SLOW_SCAN_LIST_CAP]
+    if ACK_SCAN:
+        rec["ack_ports"] = len(st["ack_ports"])
     return rec
 
 

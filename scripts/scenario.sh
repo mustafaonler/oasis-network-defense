@@ -166,6 +166,16 @@ dc exec -T --index 3 attacker nmap -Pn -n -sS -p 2000-2011 "$VICTIM" >/dev/null 
 sleep "$SETTLE"
 expect_block "11 slow scan" "$A3" slow_scan "$T"
 
+say "Phase 12: $A4 is unblocked and runs an ACK scan (nmap -sA, firewall mapping, 100 ports)"
+dc exec -T responder python3 src/unblock.py "$A4" >/dev/null; sleep 2
+T=$(now); dc exec -T --index 4 attacker nmap -Pn -n -sA -p 1-100 "$VICTIM" >/dev/null 2>&1; sleep "$SETTLE"
+expect_block "12 ACK scan" "$A4" ack_scan "$T"
+
+say "Phase 13: $A5 is unblocked and runs a horizontal scan (port 80 across 10.10.2.1-30)"
+dc exec -T responder python3 src/unblock.py "$A5" >/dev/null; sleep 2
+T=$(now); dc exec -T --index 5 attacker nmap -Pn -n -sS -p 80 10.10.2.1-30 >/dev/null 2>&1; sleep "$SETTLE"
+expect_block "13 horizontal scan" "$A5" horizontal_scan "$T"
+
 say "Throughout: the normal user"
 expect_quiet "user never blamed" "$T0" "$U"
 code=$(dc exec -T user curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://$VICTIM/")

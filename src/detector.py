@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OASIS detector v1: rule-based Port Scan, SYN Flood, ICMP flood, UDP scan/flood, tripwire, stealth scan, slow scan and distributed scan detection.
+"""OASIS detector v1: rule-based Port Scan, SYN Flood, ICMP flood, UDP scan/flood, horizontal scan, tripwire, stealth scan, ACK scan, slow scan and distributed scan detection.
 
 Per-source rules are checked in order and the first match wins: a big scan that also
 touches a tripwire port is reported as the more telling port_scan. The distributed rule
@@ -28,6 +28,11 @@ SLOW_SCAN = bool(os.environ.get("OASIS_SLOW_SCAN"))   # unset (VM): rule off
 SLOW_SCAN_WINDOW_SECONDS = 60
 SLOW_SCAN_MIN_PORTS = PORT_SCAN_MIN_PORTS   # same 20 ports, just spread over time
 _slow_scan = {}   # source_ip -> list of (window_end_epoch, frozenset(ports)) in the last window
+ACK_SCAN_MIN_PORTS = 20       # distinct ports hit with ACK-only packets in one window
+# Horizontal scan: one source touching many hosts (few ports each). Reads unique_dst_ips,
+# a field every window already has, so it is gated to keep the VM unchanged.
+HORIZONTAL_SCAN = bool(os.environ.get("OASIS_HORIZONTAL_SCAN"))   # unset (VM): rule off
+HORIZONTAL_SCAN_MIN_HOSTS = 20
 # Distributed scan: the same 20 ports of one target, split over several sources.
 DIST_MIN_PORTS = PORT_SCAN_MIN_PORTS
 DIST_MIN_SOURCE_PORTS = 3     # a source counts as a contributor from 3 ports (a user hits 1)
@@ -94,6 +99,16 @@ def check(rec):
                       f"(threshold {ICMP_FLOOD_MIN_RATE} ICMP/s)",
             "evidence": rec,
         }
+    # Horizontal scan: one source probing many hosts (only with the rule on; off in the VM).
+    if HORIZONTAL_SCAN and rec["unique_dst_ips"] >= HORIZONTAL_SCAN_MIN_HOSTS:
+        return {
+            "time": rec["window_end"],
+            "source_ip": rec["source_ip"],
+            "attack_type": "horizontal_scan",
+            "reason": f"{rec['unique_dst_ips']} distinct hosts probed in one window "
+                      f"(threshold {HORIZONTAL_SCAN_MIN_HOSTS})",
+            "evidence": rec,
+        }
     # Only in windows from a sensor with tripwire ports (absent in the VM: no alert).
     if rec.get("tripwire_hits", 0) >= TRIPWIRE_MIN_HITS:
         return {
@@ -112,6 +127,16 @@ def check(rec):
             "attack_type": "stealth_scan",
             "reason": f"{rec['stealth_ports']} distinct ports probed with NULL/FIN/XMAS flags "
                       f"in one window (threshold {STEALTH_SCAN_MIN_PORTS})",
+            "evidence": rec,
+        }
+    # Only in windows from a sensor with ACK-scan counting on (absent in the VM: no alert).
+    if rec.get("ack_ports", 0) >= ACK_SCAN_MIN_PORTS:
+        return {
+            "time": rec["window_end"],
+            "source_ip": rec["source_ip"],
+            "attack_type": "ack_scan",
+            "reason": f"{rec['ack_ports']} distinct ports probed with ACK-only packets "
+                      f"in one window (threshold {ACK_SCAN_MIN_PORTS})",
             "evidence": rec,
         }
     # UDP (only with the UDP watch on; absent in the VM: no alert). A wide probe is a scan;
