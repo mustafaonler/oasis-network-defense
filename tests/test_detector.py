@@ -96,6 +96,38 @@ class Rules(unittest.TestCase):
         self.assertEqual(alert["evidence"]["icmp_per_second"], 120.0)
         self.assertIn("ICMP", alert["reason"])
 
+    def test_udp_scan_at_threshold(self):
+        self.assertEqual(kind(window(udp_ports=20)), "udp_scan")
+
+    def test_udp_scan_below_threshold(self):
+        self.assertIsNone(kind(window(udp_ports=19)))
+
+    def test_udp_flood_at_threshold(self):
+        self.assertEqual(kind(window(udp_per_second=50.0, udp_ports=1)), "udp_flood")
+
+    def test_udp_flood_below_threshold(self):
+        self.assertIsNone(kind(window(udp_per_second=49.0, udp_ports=1)))
+
+    def test_udp_scan_wins_over_flood(self):
+        # a wide fast scan matches both; the scan is checked first
+        self.assertEqual(kind(window(udp_ports=100, udp_per_second=900.0)), "udp_scan")
+
+    def test_vm_window_without_udp_fields(self):
+        self.assertIsNone(kind(window()))                        # no udp fields
+
+    def test_udp_whitelisted_source_never_alerts(self):
+        self.assertIsNone(kind(window(source_ip="10.0.1.1", udp_ports=100, udp_per_second=900.0)))
+
+    def test_udp_scan_alert_keeps_evidence_and_reason(self):
+        alert = detector.check(window(udp_ports=40))
+        self.assertEqual(alert["evidence"]["udp_ports"], 40)
+        self.assertIn("UDP", alert["reason"])
+
+    def test_udp_flood_alert_keeps_evidence_and_reason(self):
+        alert = detector.check(window(udp_per_second=200.0, udp_ports=2))
+        self.assertEqual(alert["evidence"]["udp_per_second"], 200.0)
+        self.assertIn("UDP", alert["reason"])
+
 
 def target(per_source):
     ports = sum(n for n in per_source.values())          # disjoint port ranges in these tests

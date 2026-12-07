@@ -23,6 +23,7 @@ NUM_KEYS = ("packet_count", "syn_count", "unique_ports", "unique_dst_ips",
             "syn_per_second")
 # Present only for some events (tripwire sensor, distributed rule); missing ones are left out.
 OPTIONAL_KEYS = ("tripwire_hits", "stealth_ports", "icmp_count", "icmp_per_second",
+                 "udp_count", "udp_per_second", "udp_ports",
                  "target_unique_ports", "distributed_sources",
                  "gw_impersonation", "binding_conflicts", "arp_claimed_ips")
 THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
@@ -30,6 +31,8 @@ THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
               "tripwire": {"min_tripwire_hits": 1},
               "stealth_scan": {"min_stealth_ports": 20},
               "icmp_flood": {"min_icmp_per_second": 50},
+              "udp_scan": {"min_udp_ports": 20},
+              "udp_flood": {"min_udp_per_second": 50},
               "distributed_scan": {"min_target_unique_ports": 20, "min_sources": 2,
                                    "min_ports_per_source": 3},
               "arp_spoof": {"min_forged_arp_claims": 1}}
@@ -40,11 +43,14 @@ LAB_BASELINE = {"normal_traffic_max_syn_per_second": 3.6,
                 "normal_traffic_tripwire_hits": 0,
                 "normal_traffic_stealth_ports": 0,
                 "normal_traffic_max_icmp_per_second": 0.6,
+                "normal_traffic_max_udp_per_second": 0.4,
+                "normal_traffic_udp_ports": 0,
                 "normal_traffic_forged_arp_claims": 0}
 AGENTS = {"port_scan": "PortScanAgent", "syn_flood": "SynFloodAgent",
           "tripwire": "TripwireAgent", "distributed_scan": "DistributedScanAgent",
           "arp_spoof": "ArpSpoofAgent", "stealth_scan": "StealthScanAgent",
-          "icmp_flood": "IcmpFloodAgent"}
+          "icmp_flood": "IcmpFloodAgent", "udp_scan": "UdpScanAgent",
+          "udp_flood": "UdpFloodAgent"}
 
 COMMON = (
     "You are a specialist analyst in an autonomous network defense system. "
@@ -104,6 +110,16 @@ FOCUS = {
         "icmp_per_second versus the rule threshold and versus the maximum seen in normal "
         "traffic (lab baseline normal_traffic_max_icmp_per_second), the total icmp_count in "
         "the window, and whether an ordinary diagnostic ping could explain this volume."),
+    "udp_scan": (
+        "Your specialty is UDP port scans (reconnaissance, e.g. nmap -sU). Judge: udp_ports "
+        "(distinct UDP ports probed in one window) versus the threshold, and whether this "
+        "looks like deliberate port mapping. Lab DNS lookups are not counted, so normal "
+        "traffic probes almost no UDP ports (lab baseline normal_traffic_udp_ports)."),
+    "udp_flood": (
+        "Your specialty is UDP floods (a denial-of-service attack). Judge: udp_per_second "
+        "versus the rule threshold and versus the maximum seen in normal traffic (lab "
+        "baseline normal_traffic_max_udp_per_second), the total udp_count, and whether the "
+        "traffic concentrates on few ports (udp_ports). Lab DNS lookups are not counted."),
 }
 
 
@@ -259,6 +275,16 @@ def rule_opinion(atype, p):
         hit = rate >= t["min_icmp_per_second"]
         why = (f"Saniyede {rate} ICMP paketi görüldü, "
                f"kural eşiği {t['min_icmp_per_second']}.")
+    elif atype == "udp_scan":
+        ports = e.get("udp_ports") or 0
+        hit = ports >= t["min_udp_ports"]
+        why = (f"{ports} farklı UDP portu yoklandı, "
+               f"kural eşiği {t['min_udp_ports']}.")
+    elif atype == "udp_flood":
+        rate = e.get("udp_per_second") or 0
+        hit = rate >= t["min_udp_per_second"]
+        why = (f"Saniyede {rate} UDP paketi görüldü, "
+               f"kural eşiği {t['min_udp_per_second']}.")
     elif atype == "arp_spoof":
         forged = (e.get("gw_impersonation") or 0) + (e.get("binding_conflicts") or 0)
         hit = forged >= t["min_forged_arp_claims"]

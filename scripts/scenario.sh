@@ -147,6 +147,16 @@ dc exec -T responder python3 src/unblock.py "$A4" >/dev/null; sleep 2
 T=$(now); dc exec -T --index 4 attacker hping3 -1 -c 1000 -i u1000 -q "$VICTIM" >/dev/null 2>&1; sleep "$SETTLE"
 expect_block "8 ICMP flood" "$A4" icmp_flood "$T"
 
+say "Phase 9: $A5 is unblocked and runs a UDP port scan (nmap -sU, 150 ports)"
+dc exec -T responder python3 src/unblock.py "$A5" >/dev/null; sleep 2
+T=$(now); dc exec -T --index 5 attacker nmap -Pn -n -sU -T5 --min-rate 800 --max-retries 0 -p 1-150 "$VICTIM" >/dev/null 2>&1; sleep "$SETTLE"
+expect_block "9 UDP scan" "$A5" udp_scan "$T"
+
+say "Phase 10: $A2 is unblocked and launches a UDP flood (1000 packets to one port)"
+dc exec -T responder python3 src/unblock.py "$A2" >/dev/null; sleep 2
+T=$(now); dc exec -T --index 2 attacker hping3 --udp -c 1000 -i u1000 -p 9999 -q "$VICTIM" >/dev/null 2>&1; sleep "$SETTLE"
+expect_block "10 UDP flood" "$A2" udp_flood "$T"
+
 say "Throughout: the normal user"
 expect_quiet "user never blamed" "$T0" "$U"
 code=$(dc exec -T user curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://$VICTIM/")

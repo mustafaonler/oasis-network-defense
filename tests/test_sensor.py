@@ -271,6 +271,60 @@ class IcmpFlood(unittest.TestCase):
         self.assertEqual(window_stats(), off)
 
 
+def udp_packets():
+    src = "10.0.1.5"
+    out = [IP(src=src, dst="10.0.2.10") / UDP(dport=p) for p in range(1, 31)]   # 30 ports
+    out += [IP(src=src, dst="10.0.2.10") / UDP(dport=53)] * 5                    # port 53 to victim: counted
+    out += [IP(src=src, dst="10.0.1.1") / UDP(dport=53)] * 4                     # to gateway DNS: not counted
+    out += [IP(src=src, dst="10.0.2.10") / TCP(dport=80, flags="S")]            # not UDP
+    return out
+
+
+class Udp(unittest.TestCase):
+    def setUp(self):
+        sensor.stats.clear()
+        self.saved_udp = sensor.UDP_WATCH
+        self.saved_dns = sensor.DNS_SERVER
+        sensor.DNS_SERVER = "10.0.1.1"          # lab DNS server, as in the Docker lab
+
+    def tearDown(self):
+        sensor.UDP_WATCH = self.saved_udp
+        sensor.DNS_SERVER = self.saved_dns
+        sensor.stats.clear()
+
+    def record(self):
+        return sensor.window_record("10.0.1.5", sensor.stats["10.0.1.5"], 0, 5)
+
+    def test_vm_has_no_udp_fields(self):
+        sensor.UDP_WATCH = False
+        for p in udp_packets():
+            sensor.handle(p)
+        rec = self.record()
+        self.assertNotIn("udp_count", rec)
+        self.assertNotIn("udp_ports", rec)
+        self.assertNotIn("udp_per_second", rec)
+
+    def test_counts_udp_ports_and_rate_excluding_dns(self):
+        sensor.UDP_WATCH = True
+        for p in udp_packets():
+            sensor.handle(p)
+        rec = self.record()
+        self.assertEqual(rec["udp_ports"], 31)          # ports 1-30 plus 53-to-victim; gateway DNS excluded
+        self.assertEqual(rec["udp_count"], 35)          # 30 + 5 to victim:53; 4 gateway-DNS excluded
+        self.assertEqual(rec["udp_per_second"], 7.0)    # 35 / 5 s window
+        self.assertEqual(rec["syn_count"], 1)
+
+    def test_other_fields_same_with_and_without_udp(self):
+        for p in packets():
+            sensor.handle(p)
+        off = window_stats()
+        sensor.stats.clear()
+        sensor.UDP_WATCH = True
+        for p in packets():
+            sensor.handle(p)
+        self.assertEqual(window_stats(), off)
+
+
 class Targets(unittest.TestCase):
     def setUp(self):
         sensor.stats.clear()

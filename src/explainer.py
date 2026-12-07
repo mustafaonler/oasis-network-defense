@@ -22,6 +22,7 @@ NUM_KEYS = ("packet_count", "syn_count", "unique_ports", "unique_dst_ips",
             "syn_per_second")
 # Present only for some events (tripwire sensor, distributed rule); missing ones are left out.
 OPTIONAL_KEYS = ("tripwire_hits", "stealth_ports", "icmp_count", "icmp_per_second",
+                 "udp_count", "udp_per_second", "udp_ports",
                  "target_unique_ports", "distributed_sources",
                  "gw_impersonation", "binding_conflicts", "arp_claimed_ips")
 THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
@@ -29,6 +30,8 @@ THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
               "tripwire": {"min_tripwire_hits": 1},
               "stealth_scan": {"min_stealth_ports": 20},
               "icmp_flood": {"min_icmp_per_second": 50},
+              "udp_scan": {"min_udp_ports": 20},
+              "udp_flood": {"min_udp_per_second": 50},
               "distributed_scan": {"min_target_unique_ports": 20, "min_sources": 2,
                                    "min_ports_per_source": 3},
               "arp_spoof": {"min_forged_arp_claims": 1}}
@@ -46,6 +49,9 @@ SYSTEM = (
     "ports while dodging the SYN rules. "
     "For icmp_flood (a ping flood, denial of service), icmp_per_second is the rate of ICMP "
     "packets from one source and icmp_count is the total in the window. "
+    "For udp_scan (a UDP port scan), udp_ports is the number of distinct UDP ports probed. "
+    "For udp_flood (a UDP denial of service), udp_per_second is the rate of UDP packets and "
+    "udp_count is the total; DNS lookups to the lab server are not counted in either. "
     "For distributed_scan, target_unique_ports is the number of distinct ports of one "
     "target probed by distributed_sources sources together, and unique_ports is this "
     "source's share. "
@@ -117,6 +123,14 @@ def template_text(p):
         why = (f"Tek bir kaynaktan saniyede {e.get('icmp_per_second')} ICMP paketi gönderildi "
                f"(pencerede toplam {e.get('icmp_count')}, eşik {t.get('min_icmp_per_second')} ICMP/sn). "
                "Normal bir tanılama ping'i bu hıza ulaşmaz; bu bir ping seli (ICMP flood) belirtisidir.")
+    elif p["attack_type"] == "udp_scan":
+        why = (f"Tek bir 5 saniyelik pencerede {e.get('udp_ports')} farklı UDP portu yoklandı "
+               f"(eşik {t.get('min_udp_ports')}). Lab DNS sorguları sayılmadığı için normal trafik "
+               "neredeyse hiç UDP portu yoklamaz; bu bir UDP port taraması belirtisidir.")
+    elif p["attack_type"] == "udp_flood":
+        why = (f"Tek bir kaynaktan saniyede {e.get('udp_per_second')} UDP paketi gönderildi "
+               f"(pencerede toplam {e.get('udp_count')}, eşik {t.get('min_udp_per_second')} UDP/sn). "
+               "Bu hacim normal trafikle açıklanamaz; bu bir UDP sel (flood) saldırısı belirtisidir.")
     elif p["attack_type"] == "distributed_scan":
         why = (f"Tek bir 5 saniyelik pencerede {e.get('distributed_sources')} kaynak aynı hedefin "
                f"toplam {e.get('target_unique_ports')} farklı portunu yokladı (eşik "

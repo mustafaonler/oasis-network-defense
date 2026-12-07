@@ -193,6 +193,8 @@ bash scripts/scenario.sh
 | 6 | MITM attempt: a5 tells the gateway that the user's IP is at a5's MAC (3 forged ARP replies) | `arp_spoof`, a5 blocked, the gateway's entry for the user back at the user's real MAC |
 | 7 | a3 is unblocked and tries a stealth scan (`nmap -sX`, XMAS flags) to dodge the SYN rules | `stealth_scan`, a3 blocked |
 | 8 | a4 is unblocked and launches an ICMP (ping) flood (`hping3 -1`, 1000 packets) | `icmp_flood`, a4 blocked |
+| 9 | a5 is unblocked and runs a UDP port scan (`nmap -sU`, 150 ports) | `udp_scan`, a5 blocked |
+| 10 | a2 is unblocked and launches a UDP flood (`hping3 --udp`, 1000 packets to one port) | `udp_flood`, a2 blocked |
 | all | The normal user | never blamed, still gets HTTP 200 |
 
 The `user` service only exists in the `scenario` compose profile, so a normal
@@ -601,6 +603,28 @@ ICMP/s. A normal diagnostic ping is about 1/s, so the margin is wide. Without th
 | L2 | Live: `hping3 -1 -c 1000 -i u1000` against the victim | `icmp_per_second` 200, `icmp_count` 1000, `syn_count` 0, `icmp_flood` block; explainer and `IcmpFloodAgent` both `(verified)` |
 | S | Scenario with the new phase 8, run twice | `icmp_flood` block in both runs, 13/13 PASS each (a short settle between runs avoids the back-to-back `user`-service flake) |
 
+### UDP scan and UDP flood
+
+With `OASIS_UDP_WATCH` set, the sensor counts, per source and window, UDP packets
+(`udp_count`, `udp_per_second`) and distinct UDP destination ports (`udp_ports`). Lookups
+to the lab DNS server are excluded, exactly as for `unique_dst_ips`, so normal name
+resolution is never counted. The detector has two UDP rules, with the scan checked first:
+
+- **`udp_scan`** (risk medium, like `port_scan`): 20 distinct UDP ports in a window — a
+  `nmap -sU` style sweep that maps services;
+- **`udp_flood`** (risk high, like `syn_flood`): 50 UDP/s — a denial of service, usually to
+  one port, so it has too few ports to be a scan and falls through to this rule.
+
+Without the variable (VM) the fields are absent and nothing changes. `UdpScanAgent` and
+`UdpFloodAgent` give the second opinion.
+
+| # | Test | Result |
+|---|---|---|
+| U12 | Unit tests: sensor counts UDP ports and rate, excludes lab-DNS lookups, other fields unchanged, no field in the VM (3); detector both rules at/below threshold, scan wins over flood when wide, whitelist, VM window without the fields, evidence/reason kept (9) | Pass (sensor 21/21, detector 36/36) |
+| L3 | Live: `nmap -sU --min-rate 800 -p 1-150` | `udp_ports` 150, `udp_per_second` 31.8 → `udp_scan` (not flood, under 50/s) |
+| L4 | Live: `hping3 --udp -c 1000 -i u1000 -p 9999` | `udp_ports` 1, `udp_per_second` 200, `udp_count` 1000 → `udp_flood` |
+| S | Scenario with the new phases 9 and 10 | `udp_scan` and `udp_flood` blocks in both runs, all checks PASS |
+
 ### Dashboard: unblock button
 
 | # | Test | Result |
@@ -645,9 +669,9 @@ ICMP/s. A normal diagnostic ping is about 1/s, so the margin is wide. Without th
   neighbour discovery is not covered. The specialist payload's lab baseline is shared by
   all attack types, so ARP and tripwire baseline numbers also appear for other events.
   One LLM explanation translated "binding conflict" as "bağışıklık çakışması" (wrong word).
-- **Only seven detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
-  spoofing, stealth scan, ICMP flood). There is no detection
-  for UDP floods, application-layer attacks, brute force and similar attacks.
+- **Only nine detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
+  spoofing, stealth scan, ICMP flood, UDP scan, UDP flood). There is no detection
+  for application-layer attacks, brute force and similar attacks.
 - **Stealth-scan limits.** It catches the three classic flag patterns (NULL, FIN, XMAS)
   only; an ACK or Maimon (FIN+ACK) scan uses flags that also appear in normal traffic and
   is not flagged, and a very slow stealth scan (few ports per window) stays under the
@@ -769,6 +793,9 @@ ICMP/s. A normal diagnostic ping is about 1/s, so the margin is wide. Without th
   `StealthScanAgent` for the specialist; scenario phase 7
 - ICMP flood rule (`OASIS_ICMP_FLOOD`): ICMP packets counted per source, `icmp_flood`
   (risk high) at 50 ICMP/s; `IcmpFloodAgent` for the specialist; scenario phase 8
+- UDP scan and flood (`OASIS_UDP_WATCH`): UDP ports and rate counted per source (lab-DNS
+  excluded), `udp_scan` (risk medium) at 20 ports and `udp_flood` (risk high) at 50 UDP/s;
+  `UdpScanAgent` and `UdpFloodAgent`; scenario phases 9 and 10
 
 ### Planned
 

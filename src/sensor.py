@@ -55,6 +55,14 @@ STEALTH_FLAGS = {0x00, 0x01, 0x29}
 # ICMP packets per source (icmp_count -> icmp_per_second). Unset (VM): no such field.
 ICMP_FLOOD = bool(os.environ.get("OASIS_ICMP_FLOOD"))
 
+# UDP watch, for two UDP attacks. When OASIS_UDP_WATCH is set we count, per source and
+# window, UDP packets (udp_count -> udp_per_second) and distinct UDP destination ports
+# (udp_ports). Lookups to the lab DNS server are excluded (as for unique_dst_ips), so
+# normal name resolution is never counted. The detector raises udp_scan (many ports, like
+# a port scan) or udp_flood (a high rate to few ports, a denial of service). Unset (VM):
+# no such fields, behaviour unchanged.
+UDP_WATCH = bool(os.environ.get("OASIS_UDP_WATCH"))
+
 # Per-target view for distributed scans: for every destination, which sources sent SYNs
 # to how many distinct ports in the window. Written only for targets that at least two
 # sources touched (the only case the distributed rule looks at). Unset (VM): off.
@@ -100,7 +108,8 @@ def find_iface():
 
 def new_stats():
     return {"packet_count": 0, "syn_count": 0, "dst_ips": set(), "syn_ports": set(),
-            "tripwire_hits": 0, "stealth_ports": set(), "icmp_count": 0}
+            "tripwire_hits": 0, "stealth_ports": set(), "icmp_count": 0,
+            "udp_count": 0, "udp_ports": set()}
 
 
 stats = defaultdict(new_stats)
@@ -196,7 +205,8 @@ def handle(pkt):
     with lock:
         st = stats[pkt[IP].src]
         st["packet_count"] += 1
-        if not is_dns_lookup(pkt):
+        dns = is_dns_lookup(pkt)
+        if not dns:
             st["dst_ips"].add(pkt[IP].dst)
         if TCP in pkt:
             flags = int(pkt[TCP].flags)
@@ -215,6 +225,9 @@ def handle(pkt):
                 st["stealth_ports"].add(pkt[TCP].dport)
         if ICMP_FLOOD and ICMP in pkt:
             st["icmp_count"] += 1
+        if UDP_WATCH and UDP in pkt and not dns:
+            st["udp_count"] += 1
+            st["udp_ports"].add(pkt[UDP].dport)
     via = None
     if ARP_FILE and Ether in pkt:
         via = learn(pkt[Ether].src.lower(), pkt[IP].src, time.time())
@@ -339,6 +352,10 @@ def window_record(ip, st, start, end):
     if ICMP_FLOOD:
         rec["icmp_count"] = st["icmp_count"]
         rec["icmp_per_second"] = round(st["icmp_count"] / WINDOW, 1)
+    if UDP_WATCH:
+        rec["udp_count"] = st["udp_count"]
+        rec["udp_per_second"] = round(st["udp_count"] / WINDOW, 1)
+        rec["udp_ports"] = len(st["udp_ports"])
     return rec
 
 
