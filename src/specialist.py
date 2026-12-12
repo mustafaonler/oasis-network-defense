@@ -163,7 +163,7 @@ def pick_provider():
 
 
 def model_for(provider):
-    default = "gemini-2.5-flash" if provider == "gemini" else "claude-haiku-5-5"
+    default = "gemini-3.5-flash-lite" if provider == "gemini" else "claude-haiku-5-5"
     return os.environ.get("OASIS_MODEL", default)
 
 

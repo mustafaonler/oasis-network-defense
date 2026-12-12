@@ -16,7 +16,7 @@ import policy
 from retry import call_with_retry
 
 DB_FILE = "data/oasis.db"
-MODELS = {"gemini": os.environ.get("OASIS_MODEL", "gemini-2.5-flash"),
+MODELS = {"gemini": os.environ.get("OASIS_MODEL", "gemini-3.5-flash-lite"),
           "anthropic": os.environ.get("OASIS_MODEL", "claude-haiku-5-5")}
 NUM_KEYS = ("packet_count", "syn_count", "unique_ports", "unique_dst_ips",
             "syn_per_second")
