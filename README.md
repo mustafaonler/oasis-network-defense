@@ -748,9 +748,7 @@ Two more reconnaissance rules in the same family as `port_scan` (both risk mediu
   entries. A MAC that never sent its own traffic cannot be tied to an IP, so it is logged
   but not blocked. A container recreated with an IP that another MAC used less than 30 s
   earlier would look like a conflict. Only the attacker-side network is watched, and IPv6
-  neighbour discovery is not covered. The specialist payload's lab baseline is shared by
-  all attack types, so ARP and tripwire baseline numbers also appear for other events.
-  One LLM explanation translated "binding conflict" as "bağışıklık çakışması" (wrong word).
+  neighbour discovery is not covered. One LLM explanation translated "binding conflict" as "bağışıklık çakışması" (wrong word).
 - **Only twelve detection rules** (port scan, SYN flood, tripwire, distributed scan, ARP
   spoofing, stealth scan, ICMP flood, UDP scan, UDP flood, slow scan, ACK scan, horizontal
   scan). There is no detection for application-layer attacks (e.g. Slowloris), brute force,
@@ -900,9 +898,22 @@ Two more reconnaissance rules in the same family as `port_scan` (both risk mediu
   headings, calmer colours, live traffic card, events table cut from 8 to 5 columns, event
   detail with a two-sentence summary and folded specialist opinion and raw evidence
 
+- Lab baseline per attack type in the specialist payload (`BASELINE_KEYS`): each alert now
+  carries only the normal-traffic numbers that belong to its type, so the model is not
+  offered unrelated numbers (before, all eleven went with every alert, and the model once
+  attached a real number to the wrong field). 9 unit tests (`tests/test_specialist_baseline.py`):
+  every type has an entry, every listed key exists, no number is left unused, a focus text
+  never names a number the payload lacks, the values are unchanged, an unknown type gets
+  all of them, and the number check rejects another type's baseline number (3.6 SYN/s in
+  an ICMP alert). Live test with five real attacks (`port_scan`, `icmp_flood`, `syn_flood`,
+  `ack_scan`, `udp_flood`): all five specialist opinions and all five explanations were
+  `gemini:gemini-3.5-flash-lite (verified)`. Two of the first round fell back to the rules
+  with `ServerError` (the known Gemini 5xx, not the number check); the same two attacks
+  were repeated and verified.
+
 ### Planned
 
-- Lab baseline per attack type in the specialist payload
+- Update the presentation and the poster to twelve rules
 
 ## AI assistance
 

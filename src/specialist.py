@@ -52,6 +52,24 @@ LAB_BASELINE = {"normal_traffic_max_syn_per_second": 3.6,
                 "normal_traffic_ack_ports": 1,
                 "normal_traffic_unique_dst_ips": 1,
                 "normal_traffic_forged_arp_claims": 0}
+# Which of those numbers matter for which attack type. The payload carries only these, so the
+# model is not offered numbers that have nothing to do with the alert (it once attached a
+# real number to the wrong field). Every number a FOCUS text refers to is listed here.
+BASELINE_KEYS = {
+    "port_scan": ("normal_traffic_unique_ports", "small_scan_ports_that_raised_no_alert",
+                  "normal_traffic_unique_dst_ips"),
+    "syn_flood": ("normal_traffic_max_syn_per_second", "normal_traffic_unique_ports"),
+    "tripwire": ("normal_traffic_tripwire_hits",),
+    "distributed_scan": ("normal_traffic_unique_ports",),
+    "arp_spoof": ("normal_traffic_forged_arp_claims",),
+    "stealth_scan": ("normal_traffic_stealth_ports",),
+    "icmp_flood": ("normal_traffic_max_icmp_per_second",),
+    "udp_scan": ("normal_traffic_udp_ports",),
+    "udp_flood": ("normal_traffic_max_udp_per_second", "normal_traffic_udp_ports"),
+    "slow_scan": ("normal_traffic_unique_ports",),
+    "ack_scan": ("normal_traffic_ack_ports",),
+    "horizontal_scan": ("normal_traffic_unique_dst_ips",),
+}
 AGENTS = {"port_scan": "PortScanAgent", "syn_flood": "SynFloodAgent",
           "tripwire": "TripwireAgent", "distributed_scan": "DistributedScanAgent",
           "arp_spoof": "ArpSpoofAgent", "stealth_scan": "StealthScanAgent",
@@ -183,6 +201,12 @@ def pending(db):
         "AND id NOT IN (SELECT event_id FROM analyses) ORDER BY id").fetchall()
 
 
+def baseline_for(atype):
+    """The lab baseline numbers for one attack type (all of them for an unknown type)."""
+    keys = BASELINE_KEYS.get(atype)
+    return {k: LAB_BASELINE[k] for k in keys} if keys else dict(LAB_BASELINE)
+
+
 def build_payload(atype, ev, risk="medium", repeat=None):
     e = {k: ev[k] for k in NUM_KEYS + OPTIONAL_KEYS if ev.get(k) is not None}
     derived = {}   # computed in code, so the LLM never does arithmetic
@@ -193,7 +217,7 @@ def build_payload(atype, ev, risk="medium", repeat=None):
         derived["unique_ports_per_second"] = round(e["unique_ports"] / WINDOW_SECONDS, 1)
     p = {"attack_type": atype, "current_risk": risk, "evidence": e,
          "derived": derived, "rule_threshold": THRESHOLDS.get(atype, {}),
-         "lab_baseline": LAB_BASELINE, "window_seconds": WINDOW_SECONDS}
+         "lab_baseline": baseline_for(atype), "window_seconds": WINDOW_SECONDS}
     if repeat is not None:
         p["repeat_rule"] = repeat
     return p
