@@ -120,10 +120,10 @@ cp .env.example .env
 
 Open `.env` in an editor and fill in **one** provider key (`GEMINI_API_KEY` or
 `ANTHROPIC_API_KEY`). `.env` is ignored by git and never copied into an image.
-`OASIS_MODEL` can override the model. With Gemini, `OASIS_MODEL=gemini-3.5-flash-lite`
-was tested and is recommended, because the code default `gemini-2.5-flash` is deprecated.
-Leave that line commented out unless you set a value, because an empty `OASIS_MODEL=`
-makes every LLM call fail.
+The code default for Gemini is `gemini-3.5-flash-lite` (tested, see C6b). The earlier
+default `gemini-2.5-flash` is deprecated by Google (shutdown from 1 December 2026).
+`OASIS_MODEL` can override the model. Leave that line commented out unless you set a
+value, because an empty `OASIS_MODEL=` makes every LLM call fail.
 
 ### Start
 
@@ -212,18 +212,56 @@ Run `bash scripts/scenario.sh --keep` to skip that cleanup and leave the blocks,
 and the five attackers in place, so the dashboard still shows the blocked attackers after
 the run; the next run clears them again at the start.
 
+### Short demo (about 90 seconds)
+
+For a presentation or a screen recording the full scenario is too long. One command runs
+one representative attack per family while a normal user browses, and prints the same
+kind of PASS/FAIL report (about 1.5 minutes, four attacker containers):
+
+```bash
+bash scripts/demo.sh
+```
+
+| Step | What happens | Expected |
+|---|---|---|
+| 0 | Setup; unblocks everything and clears the old event history so the dashboard starts clean; 12 s of normal browsing | no alert |
+| 1 | Attacker a1: port scan, 100 ports (`nmap -sS`) | `port_scan`, a1 blocked |
+| 2 | a2: stealth scan (`nmap -sX`, XMAS flags) | `stealth_scan`, a2 blocked |
+| 3 | a3: SYN flood (`hping3`, 3000 SYN) | `syn_flood`, a3 blocked |
+| 4 | a4: a real man in the middle with `mitm.py` for 14 s while the user browses every second | `arp_spoof`, a4 blocked, the gateway's entry for the user back at the user's real MAC |
+| all | The normal user | never blamed, still gets HTTP 200 |
+
+Step 4 uses the same `mitm.py` as the dashboard demo (see "MITM: a real attack"), not
+three forged packets, so the purple ARP dots, the MITM path and the *MITM kurbanı* tag
+appear in the dashboard before the block (about 6 s in). The script keeps the four blocks
+in place at the end so the dashboard keeps the final scene; running it again starts clean.
+It never starts Docker. The only history it deletes is the `events` table of the lab's own
+`oasis.db`, at the start of a run.
+
 ### Dashboard
 
 Open <http://127.0.0.1:8080> on the Docker host. The page refreshes every 5 seconds and shows:
 
+- **Summary cards:** active blocks (the card turns red while one is in force), blocks in
+  the last hour, total events and the live traffic through the gateway (pkt/s).
 - **Lab diagram** with a status per host: *engelli* (blocked), *alarm* (an attack event in
-  the last 5 minutes) or *normal*. Attackers shown are the IPs with an event in the last
-  hour or a block still in force.
+  the last 5 minutes) or *normal*, shown as a coloured dot plus the word. Names are in
+  English with the Turkish in brackets, written once as a column heading (*Attacker
+  (Saldırgan)*, *Gateway (Ağ Geçidi)*, *Victim (Kurban)*, *Services (Servisler)*) and not
+  in every box, so more attackers simply stack under the same heading. Attackers shown are
+  the IPs with an event in the last hour or a block still in force. A folded table below the
+  diagram explains each component. Colour is kept for meaning only (green normal, amber
+  alarm, red blocked, purple forged ARP and MITM); everything else is neutral grey.
 - **Active blocks** with a live countdown, computed from the event log only (newest
   enforce-mode `block` per IP, minus later `unblock` events and expired durations).
   The dashboard never asks the gateway.
-- **Events** (newest 200). Click a row for the rule reason, the explainer text, the
-  specialist opinion and the sensor evidence.
+- **Events** (newest 200) in five columns: time, source IP, type, result (what was done
+  plus the risk as plain text) and the unblock button. Rows that only repeat or undo
+  something (*zaten engelli*, *engel kaldırıldı*, *beyaz liste*) are shown in grey. Click a
+  row for a two-sentence summary (what happened, what was done), the rule reason and the
+  explainer text with a *sayılar doğrulandı* tag when the number check passed. The
+  specialist opinion and the technical details (model names, raw sensor window) are
+  folded; they stay open across the 5-second refresh once opened.
 
 **Unblock button.** In the Docker lab every active block, and the event row that started
 it, has an *Engeli kaldır* button. The first click arms it for 5 seconds (*Onayla: kaldır*),
@@ -747,10 +785,11 @@ Two more reconnaissance rules in the same family as `port_scan` (both risk mediu
   errors: when three events arrived at once, all six calls fell back (the blocks were not
   affected, and the same calls were verified on retry). The agents now retry once after a
   5xx (see "LLM retry on transient errors"), which recovers some of these but not all.
-  `gemini-2.5-flash`, the code's default Gemini
-  model, is deprecated by Google (earliest shutdown 1 December 2026). Set `OASIS_MODEL`
-  to a current model. `OASIS_MODEL` is shared by both providers, so change or remove it
-  when switching providers.
+  The code's default Gemini model is now `gemini-3.5-flash-lite`; the earlier default
+  `gemini-2.5-flash` is deprecated by Google (shutdown from 1 December 2026). Google
+  retires models from time to time, so check the default again before each demo.
+  `OASIS_MODEL` is shared by both providers, so change or remove it when switching
+  providers.
 - **LLM explanations can be wrong even when every number checks out.** The number check
   catches invented numbers, not wrong reasoning. Seen in testing:
   - Before the repeat count was added to the payload, the explainer said a 30-minute
@@ -789,8 +828,9 @@ Two more reconnaissance rules in the same family as `port_scan` (both risk mediu
   have one-second resolution, and forwarded counts arrive in 0.1 s batches, so near a
   second boundary "forwarded" can differ from "incoming" by a few percent (totals match; a
   blocked source is always exactly 0). Above 10 pkt/s the dot density is a log scale; the
-  exact value is the number on the box. The diagram shows at most five attacker boxes;
-  traffic of the others counts in the gateway total but has no dots. At about 6500 pkt/s
+  exact value is the number on the box. The diagram shows up to ten attacker boxes; with
+  more it shows nine and a "+N saldırgan daha" box. Traffic of the hidden ones counts in
+  the gateway total but has no dots. At about 6500 pkt/s
   the scapy sniffer itself starts to lose a few packets (under 1 %), with or without the
   live view.
 - **No automated end-to-end test suite.** The live tests above are manual command
@@ -850,12 +890,19 @@ Two more reconnaissance rules in the same family as `port_scan` (both risk mediu
 - ACK scan (`OASIS_ACK_SCAN`) and horizontal scan (`OASIS_HORIZONTAL_SCAN`): ACK-only probes
   across 20 ports (`ack_scan`) and one source touching 20 hosts (`horizontal_scan`), both
   risk medium; `AckScanAgent` and `HorizontalScanAgent`; scenario phases 12 and 13
+- Default Gemini model changed from the deprecated `gemini-2.5-flash` to
+  `gemini-3.5-flash-lite` in the explainer and the specialist; 4 unit tests
+  (`tests/test_models.py`): neither default is the deprecated model, both agents agree,
+  `OASIS_MODEL` still overrides
+- Short demo script `scripts/demo.sh` (about 90 s, one attack per family); its MITM step
+  runs the real `mitm.py` instead of three forged packets
+- Dashboard redesign after the supervisor's feedback: English (Turkish) names as column
+  headings, calmer colours, live traffic card, events table cut from 8 to 5 columns, event
+  detail with a two-sentence summary and folded specialist opinion and raw evidence
 
 ### Planned
 
-- Update the default Gemini model before the `gemini-2.5-flash` shutdown
 - Lab baseline per attack type in the specialist payload
-- Further README and documentation edits
 
 ## AI assistance
 
