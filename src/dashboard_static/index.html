@@ -9,9 +9,15 @@
 </head>
 <body>
 <header class="top">
-  <div>
-    <h1>OASIS Panel</h1>
-    <p class="sub">İzleme · tek yazma işlemi engel kaldırma isteği · veriler <code>oasis.db</code> olay kayıtlarından</p>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
+      <path class="logo-shield" d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/>
+      <path class="logo-check" d="M8.5 12.3l2.4 2.4 4.6-4.9"/>
+    </svg>
+    <div>
+      <h1>OASIS Panel</h1>
+      <p class="sub">İzleme · tek yazma işlemi engel kaldırma isteği · veriler <code>oasis.db</code> olay kayıtlarından</p>
+    </div>
   </div>
   <div class="statuses">
     <p id="status" class="status" role="status">Yükleniyor…</p>
@@ -23,40 +29,88 @@
   <p id="error" class="error" hidden></p>
 
   <section class="cards" aria-label="Özet">
-    <div class="card"><span class="num" id="c-active">–</span><span class="lbl">Aktif engel</span></div>
-    <div class="card"><span class="num" id="c-hour">–</span><span class="lbl">Son 1 saatte engelleme</span></div>
-    <div class="card"><span class="num" id="c-total">–</span><span class="lbl">Toplam olay</span></div>
+    <div class="card c-red">
+      <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg></span>
+      <div class="cbody"><span class="num" id="c-active">–</span><span class="lbl">Aktif engel</span></div>
+    </div>
+    <div class="card c-amber">
+      <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+      <div class="cbody"><span class="num" id="c-hour">–</span><span class="lbl">Son 1 saatte engelleme</span></div>
+    </div>
+    <div class="card c-blue">
+      <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></span>
+      <div class="cbody"><span class="num" id="c-total">–</span><span class="lbl">Toplam olay</span></div>
+    </div>
+    <div class="card c-teal">
+      <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg></span>
+      <div class="cbody"><span class="num" id="c-live">—</span><span class="lbl">Canlı trafik (ağ geçidi)</span></div>
+    </div>
   </section>
 
-  <section class="panel">
+  <section class="panel p-lab">
     <h2>Lab şeması</h2>
     <div class="diagram-wrap"><svg id="diagram" viewBox="0 0 940 380" role="img"
       aria-label="Lab konteynerleri ve durumları"></svg></div>
-    <ul class="legend">
-      <li><span class="dot normal"></span>normal</li>
-      <li><span class="dot alarm"></span>alarm (son <span id="alarm-min">5</span> dk içinde saldırı olayı)</li>
-      <li><span class="dot blocked"></span>engelli</li>
-      <li><span class="dot pkt"></span>ölçülen paket (gateway'den geçti)</li>
-      <li><span class="dot drop"></span>gateway'de kaldı (iletilmedi)</li>
-      <li><span class="dot arp"></span>sahte ARP iddiası</li>
-      <li><span class="dash-line"></span>MITM yolu (paket başka bir hostun MAC'inden geldi)</li>
-    </ul>
-    <p class="note">Durumlar Docker'dan değil, olay kayıtlarından hesaplanır. Saldırganlar:
-      son 1 saatte olayı olan, hâlâ engelli olan veya son 10 sn'de trafik gönderen IP'ler.</p>
-    <p class="note">Canlı akış sensörün saniyelik ölçümünden gelir: ölçülen her saniye için
-      10 pkt/s'ye kadar 1 nokta = 1 paket, üstünde logaritmik ölçek. Kesin değer kutudaki pkt/s.
-      Victim'e geçen noktaların oranı, gateway'in victim tarafında ölçülen iletilen paket
-      oranıdır. Yanıt paketleri gösterilmez.</p>
-    <p class="note">MITM: gateway'e bir hostun IP'siyle ama başka bir hostun MAC'iyle gelen
-      paketler ölçülür; bu paketler kurbanın kutusundan aracının kutusuna dolaşan mor kesikli
-      yoldan çizilir. Mor noktalar sensörün saydığı sahte ARP iddialarıdır.</p>
+    <div class="legend-groups">
+      <div class="legend-group">
+        <span class="legend-title">Kutu durumu</span>
+        <ul class="legend">
+          <li><span class="dot normal"></span>normal</li>
+          <li><span class="dot alarm"></span>alarm (son <span id="alarm-min">5</span> dk içinde saldırı olayı)</li>
+          <li><span class="dot blocked"></span>engelli</li>
+        </ul>
+      </div>
+      <div class="legend-group">
+        <span class="legend-title">Canlı akış</span>
+        <ul class="legend">
+          <li><span class="dot pkt"></span>ölçülen paket (ağ geçidinden geçti)</li>
+          <li><span class="dot drop"></span>ağ geçidinde kaldı (iletilmedi)</li>
+          <li><span class="dot arp"></span>sahte ARP iddiası</li>
+          <li><span class="dash-line"></span>MITM (araya girme) yolu: paket başka bir makinenin MAC adresinden geldi</li>
+        </ul>
+      </div>
+    </div>
+
+    <details class="fold">
+      <summary>Şemadaki bileşenler</summary>
+    <div class="table-wrap">
+      <table class="components">
+        <thead><tr><th>Bileşen</th><th>Ne işe yarar</th><th>Ayrıntı</th></tr></thead>
+        <tbody>
+          <tr><td>Attacker (Saldırgan)</td><td>Saldırı deneyen makineler. Her kutu bir IP adresidir (son 1 saatte olayı olan, hâlâ engelli olan veya son 10 sn'de trafik gönderen IP'ler). Sayı artarsa kutular sütunda alta eklenir.</td><td>attacker-net (saldırgan ağı) 10.10.1.0/24</td></tr>
+          <tr><td>Gateway (Ağ Geçidi)</td><td>Saldırgan ağı ile kurban ağı arasındaki tek geçit. Tüm trafik buradan geçer; sensor ve responder burada çalışır.</td><td>10.10.1.254 · 10.10.2.254</td></tr>
+          <tr><td>Sensor (Algılayıcı)</td><td>Ağ geçidinden geçen paketleri 5 saniyelik pencerelerle ölçer ve kaydeder.</td><td>ağ paketi yakalama yetkisi (NET_RAW)</td></tr>
+          <tr><td>Responder (Engelleyici)</td><td>Alarm verilen saldırganı güvenlik duvarıyla (nftables) engeller, süresi dolunca engeli kaldırır.</td><td>ağ yönetim yetkisi (NET_ADMIN, NET_RAW)</td></tr>
+          <tr><td>Victim (Kurban)</td><td>Korunan web sunucusu.</td><td>10.10.2.10, web (port 80) · victim-net (kurban ağı) 10.10.2.0/24</td></tr>
+          <tr><td>oasis-data (Veri Deposu)</td><td>Bütün bileşenlerin ortak okuduğu olay kayıt alanı.</td><td>oasis.db (SQLite) ve JSONL kayıt dosyaları</td></tr>
+          <tr><td>Detector (Tespit Edici)</td><td>Ölçümleri tespit kurallarına göre değerlendirir ve alarm üretir.</td><td>ağ erişimi yok (network: none)</td></tr>
+          <tr><td>Explainer (Açıklayıcı Ajan)</td><td>Yapay zekâ (LLM) ile bir engelin nedenini Türkçe açıklar.</td><td>yönetim ağı (mgmt)</td></tr>
+          <tr><td>Specialist (Uzman Ajan)</td><td>Saldırı türüne özel uzman ajanlar olay hakkında görüş bildirir.</td><td>yönetim ağı (mgmt)</td></tr>
+          <tr><td>Dashboard (Panel)</td><td>Bu sayfa: izleme yapar, tek işlem olarak engel kaldırma isteği gönderir.</td><td>yalnızca 127.0.0.1 adresinde</td></tr>
+        </tbody>
+      </table>
+    </div>
+    </details>
+
+    <details class="fold">
+      <summary>Şema nasıl okunur?</summary>
+      <p class="note">Durumlar Docker'dan değil, olay kayıtlarından hesaplanır.</p>
+      <p class="note">Canlı akış algılayıcının saniyelik ölçümünden gelir: ölçülen her saniye için
+        10 pkt/s'ye kadar 1 nokta = 1 paket, üstünde logaritmik ölçek. Kesin değer kutudaki pkt/s.
+        Kurbana geçen noktaların oranı, ağ geçidinin kurban tarafında ölçülen iletilen paket
+        oranıdır. Yanıt paketleri gösterilmez.</p>
+      <p class="note">MITM (araya girme): ağ geçidine bir makinenin IP'siyle ama başka bir makinenin
+        MAC adresiyle gelen paketler ölçülür; bu paketler kurbanın kutusundan araya giren makinenin
+        kutusuna dolaşan mor kesikli yoldan çizilir. Mor noktalar algılayıcının saydığı sahte ARP
+        iddialarıdır.</p>
+    </details>
   </section>
 
-  <section class="panel">
+  <section class="panel p-blocks">
     <h2>Şu an engelli IP'ler</h2>
-    <p class="note">Gateway'e sorulmadan olay kayıtlarından hesaplanır
+    <p class="note">Ağ geçidine sorulmadan olay kayıtlarından hesaplanır
       (son engelleme − sonraki manuel kaldırma − süresi dolanlar).
-      "Engeli kaldır": ilk tıklama onay ister, ikinci tıklama isteği gönderir; engeli responder kaldırır.</p>
+      "Engeli kaldır": ilk tıklama onay ister, ikinci tıklama isteği gönderir; engeli engelleyici kaldırır.</p>
     <p id="action-msg" class="status" role="status" hidden></p>
     <div class="table-wrap">
       <table>
@@ -66,13 +120,13 @@
     </div>
   </section>
 
-  <section class="panel">
+  <section class="panel p-events">
     <h2>Olaylar</h2>
     <p class="note">Ayrıntı için bir satıra tıklayın. En yeni olay en üstte.</p>
     <div class="events-grid">
       <div class="table-wrap">
         <table class="events">
-          <thead><tr><th>#</th><th>Zaman</th><th>Kaynak IP</th><th>Tür</th><th>Risk</th><th>Aksiyon</th><th>Engel süresi</th><th>İşlem</th></tr></thead>
+          <thead><tr><th>Zaman</th><th>Kaynak IP</th><th>Tür</th><th>Sonuç</th><th>İşlem</th></tr></thead>
           <tbody id="events"></tbody>
         </table>
       </div>

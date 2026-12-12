@@ -29,9 +29,9 @@ const RISK_TR = { low: "düşük", medium: "orta", high: "yüksek" };
 const STATUS_TR = { normal: "normal", alarm: "alarm", blocked: "engelli" };
 
 // Diagram geometry (viewBox 0 0 940 380)
-const GW = { x: 350, y: 40, w: 250, h: 130 };
-const VIC = { x: 720, y: 70, w: 210, h: 70 };
-const VOL = { x: 375, y: 218, w: 200, h: 44 };
+const GW = { x: 350, y: 56, w: 250, h: 136 };
+const VIC = { x: 720, y: 86, w: 210, h: 70 };
+const VOL = { x: 375, y: 240, w: 200, h: 52 };
 const LANE_Y = GW.y + 68;     // packets cross the gateway on this line
 
 let state = null;
@@ -78,6 +78,11 @@ function badge(kind, label) {
   // kind comes from the DB: only used as a class when it is a known value
   const known = kind && (kind in ACTION_TR || kind in RISK_TR);
   return el("span", "badge" + (known ? " " + kind : ""), label);
+}
+// Attack type as a neutral tag: colour is kept for status and risk, so the table stays calm.
+function typeBadge(type) {
+  if (!type) return el("span", "muted", "—");
+  return el("span", "tbadge", type);
 }
 function blockLabel(ev) {
   return ev.action === "block" ? fmtDur(ev.duration_s) : "—";
@@ -149,12 +154,18 @@ function diagramAttackers() {
 
 function node(layer, x, y, w, h, status, title, lines) {
   const g = sv("g");
-  g.appendChild(sv("rect", { x, y, width: w, height: h, rx: 8, class: "box" + (status ? " " + status : "") }));
-  g.appendChild(sv("text", { x: x + 12, y: y + 20, class: "title" }, title));
-  let ty = y + 37;
+  g.appendChild(sv("rect", { x, y, width: w, height: h, rx: 10, class: "box" + (status ? " " + status : "") }));
+  if (title) g.appendChild(sv("text", { x: x + 14, y: y + 23, class: "title" }, title));
+  let ty = title ? y + 43 : y + 27;   // no title: the column heading names the box
   for (const [text, cls] of lines) {
-    g.appendChild(sv("text", { x: x + 12, y: ty, class: cls || "small" }, text));
-    ty += 16;
+    if (cls && cls.startsWith("st-")) {
+      // status line: a coloured dot, then the word (colour is never the only cue)
+      g.appendChild(sv("circle", { cx: x + 19, cy: ty - 5, r: 5, class: "sdot " + cls.slice(3) }));
+      g.appendChild(sv("text", { x: x + 31, y: ty, class: cls }, text));
+    } else {
+      g.appendChild(sv("text", { x: x + 14, y: ty, class: cls || "small" }, text));
+    }
+    ty += 19;
   }
   layer.appendChild(g);
   return g;
@@ -230,8 +241,28 @@ function renderDiagram() {
   const boxY = new Map();     // ip -> y of the middle of its box
   const hosts = state.hosts;
 
-  layer.appendChild(sv("text", { x: 230, y: 24, class: "net" }, "attacker-net 10.10.1.0/24"));
-  layer.appendChild(sv("text", { x: 610, y: 54, class: "net" }, "victim-net 10.10.2.0/24"));
+  // coloured zones behind the columns (drawn first, sized below once the layout is known)
+  const ZONE_H = GW.y + GW.h + 10;          // shared height of the attacker, gateway, victim zones
+  const zone = (cls, x, w) => {
+    const r = sv("rect", { x, y: 2, width: w, height: ZONE_H, rx: 14, class: "zone " + cls });
+    layer.appendChild(r);
+    return r;
+  };
+  const zoneAtk = zone("zone-attacker", 1, 236);
+  zone("zone-gateway", GW.x - 14, GW.w + 28);
+  zone("zone-victim", VIC.x - 14, VIC.w + 22);
+  const zoneSvc = sv("rect", { x: 1, y: 0, width: 938, height: 10, rx: 14, class: "zone zone-services" });
+  layer.appendChild(zoneSvc);
+
+  // column headings: the name is written once above its column, not in every box
+  const heading = (x, name, sub, anchor) => {
+    const a = anchor ? { "text-anchor": anchor } : {};
+    layer.appendChild(sv("text", { x, y: 22, class: "col-title", ...a }, name));
+    layer.appendChild(sv("text", { x, y: 41, class: "small", ...a }, sub));
+  };
+  heading(10, "Attacker (Saldırgan)", "attacker-net (saldırgan ağı) 10.10.1.0/24");
+  heading(GW.x, "Gateway (Ağ Geçidi)", "10.10.1.254 · 10.10.2.254");
+  heading(VIC.x + VIC.w, "Victim (Kurban)", "victim-net (kurban ağı) 10.10.2.0/24", "end");
 
   // attackers: recent events or live traffic
   let list = diagramAttackers();
@@ -239,26 +270,26 @@ function renderDiagram() {
   diagramKey = diagramKeyOf(list, relays);
   let extra = 0;
   if (list.length > MAX_ATTACKERS) { extra = list.length - (MAX_ATTACKERS - 1); list = list.slice(0, MAX_ATTACKERS - 1); }
-  let ay = 34;
+  let ay = 56;   // below the column heading; more attackers stack downwards
   if (!list.length) {
-    node(layer, 10, ay, 210, 44, "normal", "attacker", [["son 1 saatte olay veya trafik yok", "small"]]);
+    node(layer, 10, ay, 210, 44, "normal", "", [["son 1 saatte olay veya trafik yok", "small"]]);
     wire(layer, 220, ay + 22, GW.x, LANE_Y, false);
   }
   for (const a of list) {
     const st = a.status;
     const ip = a.ip.length > 22 ? a.ip.slice(0, 21) + "…" : a.ip;   // keep it inside the box
-    const g = node(layer, 10, ay, 210, 44, st, ip, [[STATUS_TR[st] || st, "st-" + st]]);
+    const g = node(layer, 10, ay, 210, 52, st, ip, [[STATUS_TR[st] || st, "st-" + st]]);
     g.childNodes[1].setAttribute("class", "title mono");   // the IP title
-    const t = sv("text", { x: 210, y: ay + 37, "text-anchor": "end", class: "pps" }, "");
+    const t = sv("text", { x: 208, y: ay + 43, "text-anchor": "end", class: "pps" }, "");
     g.appendChild(t);
     liveText.set(a.ip, t);
-    const tag = sv("text", { x: 210, y: ay + 20, "text-anchor": "end", class: "mitm-tag" }, "");
+    const tag = sv("text", { x: 208, y: ay + 23, "text-anchor": "end", class: "mitm-tag" }, "");
     g.appendChild(tag);
     tagText.set(a.ip, tag);
-    wire(layer, 220, ay + 22, GW.x, LANE_Y, st === "blocked");
-    paths.set(a.ip, makePath(220, ay + 22));
-    boxY.set(a.ip, ay + 22);
-    ay += 52;
+    wire(layer, 220, ay + 26, GW.x, LANE_Y, st === "blocked");
+    paths.set(a.ip, makePath(220, ay + 26));
+    boxY.set(a.ip, ay + 26);
+    ay += 62;
   }
   // man in the middle: the victim's packets loop through the relaying host's box
   for (const [ip, via] of relays) {
@@ -273,50 +304,60 @@ function renderDiagram() {
   }
   // the lower section (oasis-data, services) sits below the attacker column so it
   // never overlaps when there are many attackers
-  VOL.y = Math.max(218, ay + 4);
+  zoneAtk.setAttribute("height", String(Math.max(ZONE_H, ay - 2)));
+  VOL.y = Math.max(262, ay + 36);
 
   // gateway with the services that share its network namespace
   const active = state.summary.active_blocks;
-  node(layer, GW.x, GW.y, GW.w, GW.h, hosts.gateway, "gateway", [
-    ["10.10.1.254 · 10.10.2.254", "small mono"],
-    [`${STATUS_TR[hosts.gateway]} · aktif engel: ${active}`, "st-" + hosts.gateway],
+  node(layer, GW.x, GW.y, GW.w, GW.h, hosts.gateway, "", [
+    [STATUS_TR[hosts.gateway], "st-" + hosts.gateway],
   ]);
-  gwLiveText = sv("text", { x: GW.x + GW.w - 10, y: GW.y + 20, "text-anchor": "end", class: "pps" }, "");
+  layer.appendChild(sv("text", { x: GW.x + GW.w - 14, y: GW.y + 27, "text-anchor": "end",
+                                 class: "blocks" + (active ? " hot" : "") }, `aktif engel: ${active}`));
+  gwLiveText = sv("text", { x: GW.x + 14, y: GW.y + 50, class: "pps" }, "");
   layer.appendChild(gwLiveText);
   layer.appendChild(sv("path", { d: `M${GW.x} ${LANE_Y} H${GW.x + GW.w}`, class: "wire lane" }));
-  const chips = [["sensor", "NET_RAW"], ["responder", "NET_ADMIN/RAW"]];
-  chips.forEach(([name, cap], i) => {
-    const cx = GW.x + 12 + i * 118, cy = GW.y + 84;
-    layer.appendChild(sv("rect", { x: cx, y: cy, width: 108, height: 36, rx: 6, class: "chip" }));
-    layer.appendChild(sv("text", { x: cx + 8, y: cy + 15 }, name));
-    layer.appendChild(sv("text", { x: cx + 8, y: cy + 29, class: "small" }, cap));
+  const chips = [["Sensor", "(Algılayıcı)", "chip-sensor"], ["Responder", "(Engelleyici)", "chip-responder"]];
+  chips.forEach(([name, tr, role], i) => {
+    const cx = GW.x + 14 + i * 116, cy = GW.y + 82;
+    layer.appendChild(sv("rect", { x: cx, y: cy, width: 108, height: 40, rx: 7, class: "chip " + role }));
+    layer.appendChild(sv("text", { x: cx + 9, y: cy + 17, class: "chip-name" }, name));
+    layer.appendChild(sv("text", { x: cx + 9, y: cy + 32, class: "small" }, tr));
   });
 
   // victim
-  node(layer, VIC.x, VIC.y, VIC.w, VIC.h, hosts.victim, "victim", [
-    ["10.10.2.10 · web :80", "small mono"],
+  node(layer, VIC.x, VIC.y, VIC.w, VIC.h, hosts.victim, "", [
     [STATUS_TR[hosts.victim], "st-" + hosts.victim],
   ]);
-  vicLiveText = sv("text", { x: VIC.x + VIC.w - 10, y: VIC.y + 20, "text-anchor": "end", class: "pps" }, "");
+  vicLiveText = sv("text", { x: VIC.x + 14, y: VIC.y + 51, class: "pps" }, "");
   layer.appendChild(vicLiveText);
+  // what the victim is (kept out of the box, in the zone below it)
+  layer.appendChild(sv("text", { x: VIC.x + 4, y: VIC.y + VIC.h + 26, class: "zone-note mono" }, "10.10.2.10"));
+  layer.appendChild(sv("text", { x: VIC.x + 4, y: VIC.y + VIC.h + 44, class: "small" }, "korunan web sunucusu · port 80"));
   layer.appendChild(sv("path", { d: `M${GW.x + GW.w} ${LANE_Y} H${VIC.x}`, class: "wire" }));
 
   // shared volume and the services that read it
   vwire(layer, GW.x + GW.w / 2, GW.y + GW.h, VOL.x + VOL.w / 2, VOL.y);
-  node(layer, VOL.x, VOL.y, VOL.w, VOL.h, null, "oasis-data", [["oasis.db · JSONL", "small"]]);
+  node(layer, VOL.x, VOL.y, VOL.w, VOL.h, "svc-data", "oasis-data", [["(Veri Deposu)", "small"]]);
   const bottom = [
-    ["detector", "network: none"],
-    ["explainer", "mgmt · LLM (öneri)"],
-    ["specialist", "mgmt · LLM (öneri)"],
-    ["dashboard", "izleme + istek · 127.0.0.1"],
+    ["Detector", "(Tespit Edici)", "svc-detector"],
+    ["Explainer", "(Açıklayıcı Ajan)", "svc-explainer"],
+    ["Specialist", "(Uzman Ajan)", "svc-specialist"],
+    ["Dashboard", "(Panel)", "svc-dashboard"],
   ];
   const rowY = VOL.y + VOL.h + 44;
-  bottom.forEach(([name, sub], i) => {
-    const bx = 10 + i * 235;
+  bottom.forEach(([name, tr, role], i) => {
+    const bx = 14 + i * 233;
     vwire(layer, VOL.x + VOL.w / 2, VOL.y + VOL.h, bx + 100, rowY);
-    node(layer, bx, rowY, 200, 50, null, name, [[sub, "small"]]);
+    node(layer, bx, rowY, 200, 56, role, name, [[tr, "small"]]);
   });
-  svg.setAttribute("viewBox", "0 0 940 " + Math.max(380, rowY + 80));
+  // the services zone wraps the data store and the four services
+  const zTop = VOL.y - 22, zBottom = rowY + 56 + 16;
+  zoneSvc.setAttribute("y", String(zTop));
+  zoneSvc.setAttribute("height", String(zBottom - zTop));
+  layer.appendChild(sv("text", { x: 16, y: zTop + 22, class: "col-title" }, "Services (Servisler)"));
+  layer.appendChild(sv("text", { x: 16, y: zTop + 40, class: "small" }, "oasis-data üzerinden okuyup yazarlar"));
+  svg.setAttribute("viewBox", "0 0 940 " + Math.max(400, zBottom + 6));
   updateLiveTexts();
 }
 
@@ -331,6 +372,8 @@ function updateLiveTexts() {
     t.textContent = !fresh ? "" : forged ? `sahte ARP ${forged}/s` : r.relayed ? "MITM kurbanı" : "";
   }
   const tot = liveTotals();
+  const cardLive = document.getElementById("c-live");
+  if (cardLive) cardLive.textContent = fresh ? `${tot.pkts} pkt/s` : "—";
   if (gwLiveText) gwLiveText.textContent = fresh ? `gelen ${tot.pkts} · iletilen ${tot.fwd} pkt/s` : "";
   if (vicLiveText) vicLiveText.textContent = fresh ? `gelen ${tot.fwd} pkt/s` : "";
 }
@@ -422,7 +465,7 @@ function onLive(msg) {
   const st = document.getElementById("live-status");
   if (!live.ok || live.stale) {
     st.className = "status stale";
-    st.textContent = "Canlı akış: sensör verisi yok";
+    st.textContent = "Canlı akış: algılayıcı verisi yok";
   } else {
     st.className = "status";
     st.textContent = "Canlı akış: bağlı";
@@ -483,7 +526,7 @@ async function requestUnblock(ip) {
       body: JSON.stringify({ ip: ip }),
     });
     const reply = await r.json().catch(() => ({}));
-    if (r.status === 202) showMessage(ip + ": engel kaldırma isteği gönderildi, responder işliyor…", false);
+    if (r.status === 202) showMessage(ip + ": engel kaldırma isteği gönderildi, engelleyici işliyor…", false);
     else showMessage(ip + ": istek reddedildi (" + (reply.error || "HTTP " + r.status) + ")", true);
   } catch (e) {
     showMessage(ip + ": sunucuya ulaşılamadı", true);
@@ -512,7 +555,7 @@ function renderBlocked() {
   countdowns = [];
   if (!state.blocked.length) {
     const tr = el("tr");
-    const td = el("td", "empty", "Şu an engelli IP yok.");
+    const td = el("td", "empty ok", "✓ Şu an engelli IP yok. Sistem normal çalışıyor.");
     td.colSpan = 6;
     tr.appendChild(td);
     tb.appendChild(tr);
@@ -521,7 +564,9 @@ function renderBlocked() {
   for (const b of state.blocked) {
     const tr = el("tr");
     tr.appendChild(el("td", "mono", b.ip));
-    tr.appendChild(el("td", null, b.attack_type || "—"));
+    const bt = el("td");
+    bt.appendChild(typeBadge(b.attack_type));
+    tr.appendChild(bt);
     tr.appendChild(el("td", "mono", fmtTime(b.since)));
     tr.appendChild(el("td", null, fmtDur(b.duration_s)));
     const rem = el("td", "mono");
@@ -539,13 +584,15 @@ function tick() {
 }
 
 // ---------- events ----------
+// Rows that only repeat or undo something are shown quietly; "engellendi" stays the loud one.
+const QUIET_ACTIONS = new Set(["skip_already_blocked", "skip_whitelist", "unblock"]);
 function renderEvents() {
   const tb = document.getElementById("events");
   clear(tb);
   if (!state.events.length) {
     const tr = el("tr");
     const td = el("td", "empty", "Henüz olay yok.");
-    td.colSpan = 8;
+    td.colSpan = 5;
     tr.appendChild(td);
     tb.appendChild(tr);
     return;
@@ -555,19 +602,21 @@ function renderEvents() {
   for (const ev of state.events) {
     const tr = el("tr");
     tr.tabIndex = 0;
-    if (ev.id === selectedId) tr.className = "sel";
-    tr.appendChild(el("td", "mono", ev.id));
+    const cls = [];
+    if (ev.id === selectedId) cls.push("sel");
+    if (QUIET_ACTIONS.has(ev.action)) cls.push("quiet");   // repeats and unblocks fade out
+    if (cls.length) tr.className = cls.join(" ");
     tr.appendChild(el("td", "mono", fmtTime(ev.epoch)));
     tr.appendChild(el("td", "mono", ev.source_ip));
-    tr.appendChild(el("td", null, ev.attack_type || "—"));
-    const risk = el("td");
-    risk.appendChild(ev.risk ? badge(ev.risk, RISK_TR[ev.risk] || ev.risk) : el("span", "muted", "—"));
-    tr.appendChild(risk);
-    const act = el("td");
-    act.appendChild(badge(ev.action, ACTION_TR[ev.action] || ev.action));
-    if (ev.mode && ev.mode !== "enforce") act.appendChild(el("span", "muted", " (" + ev.mode + ")"));
-    tr.appendChild(act);
-    tr.appendChild(el("td", null, blockLabel(ev)));
+    const et = el("td");
+    et.appendChild(typeBadge(ev.attack_type));
+    tr.appendChild(et);
+    // one result cell: what was done, with the risk next to it as plain text
+    const res = el("td", "result");
+    res.appendChild(badge(ev.action, ACTION_TR[ev.action] || ev.action));
+    if (ev.risk && ev.action !== "unblock") res.appendChild(el("span", "risk-note", (RISK_TR[ev.risk] || ev.risk) + " risk"));
+    if (ev.mode && ev.mode !== "enforce") res.appendChild(el("span", "risk-note", "(" + ev.mode + ")"));
+    tr.appendChild(res);
     tr.appendChild(activeIds.has(ev.id) ? unblockCell(ev.source_ip) : el("td"));
     const pick = () => { selectedId = ev.id; renderEvents(); renderDetail(); };
     tr.addEventListener("click", pick);
@@ -588,6 +637,7 @@ function renderDetail() {
   if (!ev) { box.appendChild(el("p", "muted", "Bir olay seçin.")); return; }
 
   box.appendChild(el("h3", null, `#${ev.id} · ${ev.source_ip} · ${ev.attack_type || ACTION_TR[ev.action] || ev.action}`));
+  box.appendChild(summaryOf(ev));
   const dl = el("dl");
   addFact(dl, "Zaman", fmtTime(ev.epoch));
   addFact(dl, "Risk", ev.risk ? (RISK_TR[ev.risk] || ev.risk) : null);
@@ -597,49 +647,110 @@ function renderDetail() {
   addFact(dl, "Kural gerekçesi", ev.reason);
   box.appendChild(dl);
 
-  // explainer
-  box.appendChild(el("h4", null, "Explainer açıklaması"));
+  // explainer: the text stays visible, the model line goes to the technical fold
+  const h = el("h4", null, "Explainer açıklaması");
+  if (ev.explanation && /\(verified\)/.test(ev.explanation.model || "")) {
+    h.appendChild(el("span", "ok-tag", "✓ sayılar doğrulandı"));
+  }
+  box.appendChild(h);
   if (ev.explanation) {
     box.appendChild(el("p", "text", ev.explanation.text));
-    box.appendChild(el("p", "model", ev.explanation.model));
   } else {
     box.appendChild(el("p", "muted", ev.action === "block"
       ? "Açıklama henüz üretilmedi." : "Explainer sadece engelleme olaylarını açıklar."));
   }
 
-  // specialist
-  box.appendChild(el("h4", null, "Specialist görüşü"));
+  // specialist opinion: folded
   const an = ev.analysis;
   if (an) {
-    const d2 = el("dl");
-    addFact(d2, "Ajan", an.agent);
-    addFact(d2, "Görüş", an.verdict);
-    addFact(d2, "Güven", an.confidence);
-    addFact(d2, "Risk önerisi", an.risk_opinion);
-    box.appendChild(d2);
-    if (an.reasons.length) {
-      const ul = el("ul");
-      for (const r of an.reasons) ul.appendChild(el("li", null, r));
-      box.appendChild(ul);
-    }
-    box.appendChild(el("p", "model", an.model));
+    fold(box, "specialist", "Specialist görüşü", (d) => {
+      const d2 = el("dl");
+      addFact(d2, "Ajan", an.agent);
+      addFact(d2, "Görüş", an.verdict);
+      addFact(d2, "Güven", an.confidence);
+      addFact(d2, "Risk önerisi", an.risk_opinion);
+      d.appendChild(d2);
+      if (an.reasons.length) {
+        const ul = el("ul");
+        for (const r of an.reasons) ul.appendChild(el("li", null, r));
+        d.appendChild(ul);
+      }
+    });
   } else {
+    box.appendChild(el("h4", null, "Specialist görüşü"));
     box.appendChild(el("p", "muted", ev.action === "block"
       ? "Görüş henüz üretilmedi." : "Specialist sadece engelleme olaylarını değerlendirir."));
   }
 
-  // evidence (sensor window), shown as plain key: value text
-  if (ev.evidence && typeof ev.evidence === "object") {
-    box.appendChild(el("h4", null, "Kanıt (sensör penceresi)"));
-    const lines = Object.entries(ev.evidence).map(([k, v]) =>
-      `${k}: ${v !== null && typeof v === "object" ? JSON.stringify(v) : String(v)}`);
-    box.appendChild(el("pre", null, lines.join("\n")));
+  // model names and the raw sensor window: folded, for whoever wants to check
+  const hasEvidence = ev.evidence && typeof ev.evidence === "object";
+  if (ev.explanation || an || hasEvidence) {
+    fold(box, "tech", "Teknik ayrıntılar (model ve kanıt)", (d) => {
+      if (ev.explanation) d.appendChild(el("p", "model", "Explainer: " + ev.explanation.model));
+      if (an) d.appendChild(el("p", "model", "Specialist: " + an.model));
+      if (hasEvidence) {
+        d.appendChild(el("h4", null, "Kanıt (algılayıcı penceresi)"));
+        const lines = Object.entries(ev.evidence).map(([k, v]) =>
+          `${k}: ${v !== null && typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+        d.appendChild(el("pre", null, lines.join("\n")));
+      }
+    });
   }
+}
+
+// Which folds the reader has open. The page redraws every 5 s, so this keeps them open.
+const openFolds = new Set();
+function fold(parent, key, title, fill) {
+  const d = el("details", "fold");
+  d.appendChild(el("summary", null, title));
+  fill(d);
+  d.open = openFolds.has(key);
+  d.addEventListener("toggle", () => { if (d.open) openFolds.add(key); else openFolds.delete(key); });
+  parent.appendChild(d);
+}
+
+// Two plain sentences at the top of the detail: what happened, what was done.
+const ATTACK_TR = {
+  port_scan: "port taraması", syn_flood: "SYN flood saldırısı", tripwire: "tuzak port erişimi",
+  distributed_scan: "dağıtık tarama", arp_spoof: "ARP sahteciliği (MITM)", stealth_scan: "gizli tarama",
+  icmp_flood: "ICMP flood saldırısı", udp_scan: "UDP taraması", udp_flood: "UDP flood saldırısı",
+  slow_scan: "yavaş tarama", ack_scan: "ACK taraması", horizontal_scan: "yatay tarama",
+};
+function doneSentence(ev) {
+  switch (ev.action) {
+    case "block":
+      return ev.duration_s === null || ev.duration_s === undefined
+        ? "Saldırgan elle kaldırılana kadar engellendi."
+        : `Saldırgan ${fmtDur(ev.duration_s)} süreyle engellendi.`;
+    case "skip_already_blocked": return "Zaten engelli olduğu için yeni bir işlem yapılmadı.";
+    case "skip_whitelist": return "Beyaz listede olduğu için engellenmedi.";
+    case "log_only": return "Yalnızca kayıt alındı, engellenmedi.";
+    case "unblock": return "Engel kaldırıldı.";
+    case "block_failed": return "Engelleme başarısız oldu.";
+    case "unblock_failed": return "Engel kaldırma başarısız oldu.";
+    default: return ACTION_TR[ev.action] || ev.action;
+  }
+}
+function summaryOf(ev) {
+  const box = el("div", "summary");
+  const line = (label, text) => {
+    const p = el("p");
+    p.appendChild(el("strong", null, label + " "));
+    p.appendChild(document.createTextNode(text));
+    box.appendChild(p);
+  };
+  if (ev.attack_type) {
+    const risk = ev.risk ? ` (risk: ${RISK_TR[ev.risk] || ev.risk})` : "";
+    line("Ne oldu:", `${ev.source_ip} adresinden ${ATTACK_TR[ev.attack_type] || ev.attack_type} tespit edildi${risk}.`);
+  }
+  line("Ne yapıldı:", doneSentence(ev));
+  return box;
 }
 
 // ---------- main loop ----------
 function render() {
   document.getElementById("c-active").textContent = state.summary.active_blocks;
+  document.getElementById("c-active").closest(".card").classList.toggle("hot", state.summary.active_blocks > 0);
   document.getElementById("c-hour").textContent = state.summary.blocks_last_hour;
   document.getElementById("c-total").textContent = state.summary.total_events;
   document.getElementById("alarm-min").textContent = Math.round(state.limits.alarm_window_s / 60);
