@@ -22,7 +22,8 @@ WINDOW_SECONDS = 5
 NUM_KEYS = ("packet_count", "syn_count", "unique_ports", "unique_dst_ips",
             "syn_per_second")
 # Present only for some events (tripwire sensor, distributed rule); missing ones are left out.
-OPTIONAL_KEYS = ("tripwire_hits", "stealth_ports", "icmp_count", "icmp_per_second",
+OPTIONAL_KEYS = ("failed_passwords", "auth_window_seconds",
+                 "tripwire_hits", "stealth_ports", "icmp_count", "icmp_per_second",
                  "udp_count", "udp_per_second", "udp_ports",
                  "slow_scan_ports", "slow_scan_window_seconds", "ack_ports",
                  "target_unique_ports", "distributed_sources",
@@ -36,6 +37,7 @@ THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
               "udp_flood": {"min_udp_per_second": 50},
               "slow_scan": {"min_slow_scan_ports": 20},
               "ack_scan": {"min_ack_ports": 20},
+              "ssh_bruteforce": {"min_failures": 5},
               "horizontal_scan": {"min_dst_hosts": 20},
               "distributed_scan": {"min_target_unique_ports": 20, "min_sources": 2,
                                    "min_ports_per_source": 3},
@@ -68,6 +70,7 @@ BASELINE_KEYS = {
     "udp_flood": ("normal_traffic_max_udp_per_second", "normal_traffic_udp_ports"),
     "slow_scan": ("normal_traffic_unique_ports",),
     "ack_scan": ("normal_traffic_ack_ports",),
+    "ssh_bruteforce": (),
     "horizontal_scan": ("normal_traffic_unique_dst_ips",),
 }
 AGENTS = {"port_scan": "PortScanAgent", "syn_flood": "SynFloodAgent",
@@ -75,6 +78,7 @@ AGENTS = {"port_scan": "PortScanAgent", "syn_flood": "SynFloodAgent",
           "arp_spoof": "ArpSpoofAgent", "stealth_scan": "StealthScanAgent",
           "icmp_flood": "IcmpFloodAgent", "udp_scan": "UdpScanAgent",
           "udp_flood": "UdpFloodAgent", "slow_scan": "SlowScanAgent",
+          "ssh_bruteforce": "SshAuthAgent",
           "ack_scan": "AckScanAgent", "horizontal_scan": "HorizontalScanAgent"}
 
 COMMON = (
@@ -156,6 +160,7 @@ FOCUS = {
         "the number of distinct ports hit with ACK-only packets in one window. A real "
         "connection sends bare ACKs only to a port it already talks to, so ACKs spread over "
         "many ports are a scan. Judge ack_ports versus the threshold."),
+    "ssh_bruteforce": "Failed SSH passwords do not prove compromise.",
     "horizontal_scan": (
         "Your specialty is horizontal scans: one source probing the same few ports across "
         "many hosts (unique_dst_ips) to find where a service lives. Judge unique_dst_ips "
@@ -204,7 +209,7 @@ def pending(db):
 def baseline_for(atype):
     """The lab baseline numbers for one attack type (all of them for an unknown type)."""
     keys = BASELINE_KEYS.get(atype)
-    return {k: LAB_BASELINE[k] for k in keys} if keys else dict(LAB_BASELINE)
+    return {k: LAB_BASELINE[k] for k in keys} if keys is not None else dict(LAB_BASELINE)
 
 
 def build_payload(atype, ev, risk="medium", repeat=None):
@@ -217,7 +222,7 @@ def build_payload(atype, ev, risk="medium", repeat=None):
         derived["unique_ports_per_second"] = round(e["unique_ports"] / WINDOW_SECONDS, 1)
     p = {"attack_type": atype, "current_risk": risk, "evidence": e,
          "derived": derived, "rule_threshold": THRESHOLDS.get(atype, {}),
-         "lab_baseline": baseline_for(atype), "window_seconds": WINDOW_SECONDS}
+         "lab_baseline": baseline_for(atype), "window_seconds": e.get("auth_window_seconds", WINDOW_SECONDS)}
     if repeat is not None:
         p["repeat_rule"] = repeat
     return p
@@ -342,6 +347,9 @@ def rule_opinion(atype, p):
         hit = ports >= t["min_ack_ports"]
         why = (f"{ports} farklı port yalnızca ACK bayraklı paketlerle yoklandı, "
                f"kural eşiği {t['min_ack_ports']}.")
+    elif atype == "ssh_bruteforce":
+        hit = e["failed_passwords"] >= t["min_failures"]
+        why = f"{e['auth_window_seconds']} saniyede {e['failed_passwords']} SSH parola doğrulaması başarısız oldu."
     elif atype == "horizontal_scan":
         hosts = e.get("unique_dst_ips") or 0
         hit = hosts >= t["min_dst_hosts"]

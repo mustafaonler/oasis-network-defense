@@ -21,7 +21,8 @@ MODELS = {"gemini": os.environ.get("OASIS_MODEL", "gemini-3.5-flash-lite"),
 NUM_KEYS = ("packet_count", "syn_count", "unique_ports", "unique_dst_ips",
             "syn_per_second")
 # Present only for some events (tripwire sensor, distributed rule); missing ones are left out.
-OPTIONAL_KEYS = ("tripwire_hits", "stealth_ports", "icmp_count", "icmp_per_second",
+OPTIONAL_KEYS = ("failed_passwords", "auth_window_seconds",
+                 "tripwire_hits", "stealth_ports", "icmp_count", "icmp_per_second",
                  "udp_count", "udp_per_second", "udp_ports",
                  "slow_scan_ports", "slow_scan_window_seconds", "ack_ports",
                  "target_unique_ports", "distributed_sources",
@@ -35,6 +36,7 @@ THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
               "udp_flood": {"min_udp_per_second": 50},
               "slow_scan": {"min_slow_scan_ports": 20},
               "ack_scan": {"min_ack_ports": 20},
+              "ssh_bruteforce": {"min_failures": 5},
               "horizontal_scan": {"min_dst_hosts": 20},
               "distributed_scan": {"min_target_unique_ports": 20, "min_sources": 2,
                                    "min_ports_per_source": 3},
@@ -151,6 +153,9 @@ def template_text(p):
                f"bayraklı paketlerle yoklandı (eşik {t.get('min_ack_ports')}). Gerçek bir bağlantı "
                "bare ACK'i yalnızca konuştuğu porta gönderir; bu, güvenlik duvarı kurallarını "
                "haritalamaya yönelik bir ACK taramasıdır (nmap -sA).")
+    elif p["attack_type"] == "ssh_bruteforce":
+        why = (f"{e['auth_window_seconds']} saniyede {e['failed_passwords']} başarısız SSH parola "
+               "denemesi görüldü. Bu, hesabın ele geçirildiğini göstermez.")
     elif p["attack_type"] == "horizontal_scan":
         why = (f"Tek bir 5 saniyelik pencerede tek kaynak {e.get('unique_dst_ips')} farklı hedef "
                f"host'u yokladı (eşik {t.get('min_dst_hosts')}). Normal trafik tek bir host ile "

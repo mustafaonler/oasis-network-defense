@@ -146,7 +146,7 @@ let diagramKey = "";
 
 function diagramAttackers() {
   const map = new Map();
-  for (const a of state.hosts.attackers) map.set(a.ip, a);
+  for (const a of state.hosts.attackers) if (a.status !== "normal") map.set(a.ip, a);
   for (const ip of liveSources()) if (!map.has(ip)) map.set(ip, { ip, status: "normal", last_epoch: null });
   const order = { blocked: 0, alarm: 1, normal: 2 };
   return [...map.values()].sort((a, b) => (order[a.status] - order[b.status]) || (ipKey(a.ip) - ipKey(b.ip)));
@@ -313,7 +313,7 @@ function renderDiagram() {
     [STATUS_TR[hosts.gateway], "st-" + hosts.gateway],
   ]);
   layer.appendChild(sv("text", { x: GW.x + GW.w - 14, y: GW.y + 27, "text-anchor": "end",
-                                 class: "blocks" + (active ? " hot" : "") }, `aktif engel: ${active}`));
+                                 class: "blocks" + (active ? " hot" : "") }, `Engel: ${active}`));
   gwLiveText = sv("text", { x: GW.x + 14, y: GW.y + 50, class: "pps" }, "");
   layer.appendChild(gwLiveText);
   layer.appendChild(sv("path", { d: `M${GW.x} ${LANE_Y} H${GW.x + GW.w}`, class: "wire lane" }));
@@ -374,7 +374,14 @@ function updateLiveTexts() {
   const tot = liveTotals();
   const cardLive = document.getElementById("c-live");
   if (cardLive) cardLive.textContent = fresh ? `${tot.pkts} pkt/s` : "—";
-  if (gwLiveText) gwLiveText.textContent = fresh ? `gelen ${tot.pkts} · iletilen ${tot.fwd} pkt/s` : "";
+  if (gwLiveText) {
+    gwLiveText.textContent = fresh ? `gelen ${tot.pkts} · iletilen ${tot.fwd} pkt/s` : "";
+    gwLiveText.removeAttribute("textLength");
+    if (gwLiveText.getComputedTextLength() > GW.w - 28) {
+      gwLiveText.setAttribute("lengthAdjust", "spacingAndGlyphs");
+      gwLiveText.setAttribute("textLength", GW.w - 28);
+    }
+  }
   if (vicLiveText) vicLiveText.textContent = fresh ? `gelen ${tot.fwd} pkt/s` : "";
 }
 
@@ -711,6 +718,7 @@ function fold(parent, key, title, fill) {
 
 // Two plain sentences at the top of the detail: what happened, what was done.
 const ATTACK_TR = {
+  ssh_bruteforce: "tekrarlanan başarısız SSH parola denemeleri",
   port_scan: "port taraması", syn_flood: "SYN flood saldırısı", tripwire: "tuzak port erişimi",
   distributed_scan: "dağıtık tarama", arp_spoof: "ARP sahteciliği (MITM)", stealth_scan: "gizli tarama",
   icmp_flood: "ICMP flood saldırısı", udp_scan: "UDP taraması", udp_flood: "UDP flood saldırısı",
@@ -769,6 +777,11 @@ async function refresh() {
     const r = await fetch("/api/state", { cache: "no-store", credentials: "same-origin" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     state = await r.json();
+    const advice = document.getElementById("advice");
+    advice.hidden = !state.advice;
+    advice.textContent = state.advice
+      ? `Analist önerisi · ${state.advice.ip} son dakika içinde üç ayrı pencerede en az ${state.advice.ports} farklı porta yöneldi. Trafiği inceleyin. Bu öneri engel uygulamaz.`
+      : "";
     clockOffset = state.now * 1000 - Date.now();
     lastOk = Date.now();
     render();

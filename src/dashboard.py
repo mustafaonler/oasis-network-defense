@@ -350,6 +350,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.sse_slots.release()
         if path == "/api/state":
             st = read_state(self.db_path)
+            try:
+                with open(os.path.join(os.path.dirname(self.db_path), "advice.json")) as f:
+                    note = json.loads(f.read(512))
+                if note["action"] == "review" and 0 <= time.time() - note["epoch"] < 60:
+                    st["advice"] = {"ip": str(ipaddress.IPv4Address(note["ip"])),
+                                    "ports": int(note["ports"])}
+            except (OSError, ValueError, TypeError, KeyError, OverflowError):
+                pass
             st["can_unblock"] = self.request_dir is not None
             body = json.dumps(st, ensure_ascii=False).encode()
             return self.send(200, body, "application/json; charset=utf-8")

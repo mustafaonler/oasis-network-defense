@@ -9,8 +9,30 @@ OASIS is a graduation project: a small network defense system that watches traff
 detects attacks with rules, blocks the attacker with nftables, and then asks LLM agents
 to explain the decision and give a second opinion.
 
-This branch (`docker`) moves the project from a set of VMs into Docker containers.
-The working VM version stays on `main` and is tagged **`demo-v2`**.
+The default version runs in Docker. Development continues on `docker`.
+The original VM release is preserved at **`demo-v2`** and `vm-legacy`.
+
+### Current coverage
+
+The 13 event types are port, slow, stealth, ACK, UDP, horizontal and distributed
+scans; SYN, ICMP and UDP floods; tripwire, ARP spoofing and SSH authentication failures.
+The specialist router selects one profile per event, not a vote by 13 models.
+The historical test tables below describe the versions tested at the time.
+
+- SSH: the isolated victim runs OpenSSH with all users denied. The detector reads
+  its separate read-only log volume, not packet payloads. Five failed passwords
+  from one lab client within 60 seconds of observation trigger high risk.
+  No usernames or log lines go to the models. Logs before detector startup are
+  skipped; this is live monitoring, not forensic replay. No SSH port is published.
+- Analyst: a local, deterministic advisory agent reviews otherwise unflagged
+  source windows. Three observations within a minute with 10–19 distinct SYN
+  ports each suggest manual review. Only a validated review request can reach
+  the panel. The latest suggestion expires after a minute and cannot alter policy.
+- The diagram keeps live sources, recent alarms and active blocks. Older events
+  remain in the event history. The dashboard can queue an unblock request.
+
+Run offline unit tests with `python -m unittest discover -s tests` in an environment
+with Scapy. See [evaluation](docs/evaluation.md) for measurement scope.
 
 ![OASIS overview: isolated Docker lab, traffic sensing, rule-based detection, decision and enforcement, LLM agents, live dashboard](docs/oasis_infographic.png)
 
@@ -40,7 +62,7 @@ The working VM version stays on `main` and is tagged **`demo-v2`**.
 | `detector.py` | Per-source rules, first match wins: ≥ 20 distinct SYN ports in a window → `port_scan`; ≥ 50 SYN/s → `syn_flood`; ≥ 1 SYN to a tripwire port (Docker lab: 21, 23, 445, 3389) → `tripwire`. Per-target rule: ≥ 20 ports of one target from ≥ 2 sources with ≥ 3 ports each, none of them ≥ 20 alone → `distributed_scan` for each of those sources. ARP rule: ≥ 1 forged ARP claim (the gateway's IP, or an IP another host used in the last 30 s) → `arp_spoof` for the IP behind that MAC | No | No |
 | `responder.py` | Whitelist → risk level → action ladder → nftables blocklist → SQLite event log; for `arp_spoof` also an ARP blocklist for the MAC, a drop of every frame from that MAC, a flush of the poisoned gateway ARP entries and, while the MAC stays blocked, gratuitous ARP for the gateway's real MAC. In the Docker lab it also carries out unblock requests from the dashboard (checked again: valid IP, really in the blocklist) | No | **Yes** |
 | `explainer.py` | Explains each block in Turkish (3–4 sentences), number-verified | Yes (numbers only) | No |
-| `specialist.py` | Router picks `PortScanAgent` or `SynFloodAgent` for a second opinion (JSON) | Yes (numbers only) | No |
+| `specialist.py` | Router picks one of 13 specialist profiles for a second opinion (JSON) | Yes (numbers only) | No |
 | `unblock.py` | Manual unblock (IP, and the MAC of an ARP spoofing block from both MAC sets), logged to the event table | No | **Yes** |
 | `policy.py` | Action ladder constants and the repeat count, shared by the responder and the agents (no firewall code) | No | No |
 | `dashboard.py` | Web view of `oasis.db` for the analyst: lab diagram, events, explanations, opinions, active blocks. Its only write is an unblock request appended to a queue file; the responder carries it out | No | No |
@@ -106,7 +128,7 @@ Requirements: Docker with Compose v2.24 or newer (tested on Docker Desktop 29.7 
 ```bash
 git clone https://github.com/mustafaonler/oasis-network-defense.git
 cd oasis-network-defense
-git switch docker
+git switch main
 ```
 
 ### API key (optional)
@@ -720,9 +742,9 @@ Two more reconnaissance rules in the same family as `port_scan` (both risk mediu
 
 ## Known limitations
 
-- **Simple detection.** There are two rules with fixed thresholds over 5-second windows.
-  A slow scan (fewer than 20 new ports per window) is not detected. A scan that straddles
-  two windows can stay under the threshold in both.
+- **Fixed thresholds.** Most packet rules inspect 5-second windows.
+  Docker also combines one source’s SYN ports across 60 seconds. Activity spanning
+  longer intervals may still go unnoticed.
 - **A fast attack can finish before the block.** Alerts come only when a 5-second window
   closes, and the responder acts after that. A fast scan can be over before its window ends
   (in testing, nmap probed 30 ports in 0.1 s and the block came about 4 s later). The block

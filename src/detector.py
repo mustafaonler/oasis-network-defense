@@ -8,6 +8,8 @@ already reached the port-scan threshold. The ARP rule reads forged-ARP findings
 (OASIS_ARP_FILE) and blames the IP the offending MAC first used.
 """
 import json
+import analyst
+import ssh_guard
 import os
 import sys
 import time
@@ -251,6 +253,16 @@ def emit(alert, out):
 
 def check_window(rec):
     alert = check(rec)
+    path = os.getenv("OASIS_ADVICE")
+    if alert:
+        analyst.history.pop(rec["source_ip"], None)
+    if path and not alert and rec["source_ip"] not in WHITELIST:
+        try:
+            note = analyst.observe(rec)
+            if note:
+                analyst.publish(note, path)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print("Advice unavailable:", exc, flush=True)
     return [alert] if alert else []
 
 
@@ -274,8 +286,22 @@ def main():
                 print(f"Also watching per-target windows: {TARGETS_FILE}", flush=True)
             if ARP_FILE:
                 print(f"Also watching ARP findings: {ARP_FILE}", flush=True)
+        auth = None
+        path = os.getenv("OASIS_AUTH_LOG") if not replay else None
         while True:
             idle = True
+            if path and auth is None:
+                try:
+                    auth = open(path, errors="replace")
+                    auth.seek(0, 2)
+                except FileNotFoundError:
+                    pass
+            if auth:
+                line = auth.readline()
+                if line:
+                    idle = False
+                    for alert in ssh_guard.check(line):
+                        emit(alert, out)
             for f, rule in files:
                 line = f.readline()
                 if line:
