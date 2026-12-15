@@ -9,7 +9,29 @@ OASIS is a graduation project: a small network defense system that watches traff
 detects attacks with rules, blocks the attacker with nftables, and then asks LLM agents
 to explain the decision and give a second opinion.
 
-The default version runs in Docker. Development continues on `docker`.
+This branch (`multi-agent`) runs a coordinated advisory team in Docker.
+The previous version remains on `docker` and `main`.
+
+### How the team works
+
+One coordinator worker routes each new block to a specialist and an independent
+LLM analyst. Memory groups earlier blocks of the same source and mode over one
+hour; only counts by known category leave the worker. A local critic compares
+the verdicts with the rule evidence. The explainer receives structured verdicts,
+not the other models' prose. Neither agreement nor disagreement changes the block.
+Without credentials the analyst abstains and local explanations remain available.
+
+The dashboard shows progress, message recipients, elapsed time and application
+API attempts (not provider billing or tokens). Select an event for its trace.
+Completed historical events are not reprocessed. Interrupted runs may repeat
+model calls; invalid events are marked as errors. One worker processes events
+sequentially, so slow models can delay advice, not firewall enforcement.
+
+Below-threshold review notices are separately assessed at most once per minute.
+Only allowlisted categories map to dashboard text. No account or address is sent.
+When upgrading, stop the old workers with
+`docker compose --profile legacy stop specialist explainer` before starting
+the default stack. Do not run the legacy workers alongside the coordinator.
 The original VM release is preserved at **`demo-v2`** and `vm-legacy`.
 
 ### Current coverage
@@ -128,7 +150,7 @@ Requirements: Docker with Compose v2.24 or newer (tested on Docker Desktop 29.7 
 ```bash
 git clone https://github.com/mustafaonler/oasis-network-defense.git
 cd oasis-network-defense
-git switch main
+git switch multi-agent
 ```
 
 ### API key (optional)
@@ -152,13 +174,13 @@ value, because an empty `OASIS_MODEL=` makes every LLM call fail.
 ```bash
 docker compose up -d --build
 docker compose ps
-docker compose logs -f sensor detector responder explainer specialist
+docker compose logs -f sensor detector responder coordinator
 ```
 
 After you create or change `.env`, recreate the agents so they pick it up:
 
 ```bash
-docker compose up -d --force-recreate explainer specialist
+docker compose up -d --force-recreate coordinator
 ```
 
 ### Example tests
@@ -327,7 +349,7 @@ If you publish the dashboard on another host port, change `OASIS_DASH_HOSTS` to 
 Unit tests (run inside the images, no Python needed on the host):
 
 ```bash
-docker compose build dashboard sensor explainer
+docker compose build dashboard sensor coordinator
 docker run --rm --network none -v "$PWD/tests:/app/tests:ro" oasis/dashboard:dev python3 -m unittest discover -s tests -p test_dashboard.py -v
 docker run --rm --network none -v "$PWD/tests:/app/tests:ro" oasis/core:dev python3 -m unittest discover -s tests -p test_sensor.py -v
 docker run --rm --network none -v "$PWD/tests:/app/tests:ro" oasis/core:dev python3 -m unittest discover -s tests -p test_detector.py -v

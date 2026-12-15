@@ -637,7 +637,32 @@ function addFact(dl, key, value) {
   dl.appendChild(el("dd", null, value === null || value === undefined || value === "" ? "—" : value));
 }
 
+function renderTeam() {
+  const box = document.getElementById("team");
+  clear(box);
+  const event = state.events.find(e => e.id === selectedId) || state.events.find(e => e.review);
+  if (!event?.review) {
+    box.appendChild(el("p", "muted", event ? "Bu olay için ajan kaydı yok." :
+      "Yeni engel bekleniyor · Hafıza → Uzman ve Analist → Eleştirmen → Açıklayıcı"));
+    return;
+  }
+  const {stage, status, messages, updated} = event.review;
+  const names = {agree: "Görüş birliği", review: "İnceleme önerisi", conflict: "Görüş ayrılığı"};
+  const title = status === "running" ? (state.now - updated > 120 ? "Gecikme: " : "Çalışıyor: ") + stage
+    : names[stage] || stage;
+  const sum = key => messages.reduce((total, m) => total + m[key], 0);
+  box.appendChild(el("p", "team-summary", `#${event.id} · ${event.attack_type} · ${title} · ${sum("ms")} ms · ${sum("calls")} API çağrısı`));
+  for (const m of messages) {
+    const line = el("div", "team-line");
+    line.appendChild(el("strong", null, m.sender + " → " + m.target));
+    line.appendChild(el("span", null, m.text));
+    line.appendChild(el("small", "muted", `${m.model} · ${m.ms} ms · API: ${m.calls}`));
+    box.appendChild(line);
+  }
+}
+
 function renderDetail() {
+  renderTeam();
   const box = document.getElementById("detail");
   clear(box);
   const ev = state && state.events.find((e) => e.id === selectedId);
@@ -782,6 +807,9 @@ async function refresh() {
     advice.textContent = state.advice
       ? `Analist önerisi · ${state.advice.ip} son dakika içinde üç ayrı pencerede en az ${state.advice.ports} farklı porta yöneldi. Trafiği inceleyin. Bu öneri engel uygulamaz.`
       : "";
+    if (state.advice?.assessment) {
+      advice.textContent += ` · LLM: ${state.advice.assessment} (${state.advice.ms} ms)`;
+    }
     clockOffset = state.now * 1000 - Date.now();
     lastOk = Date.now();
     render();
