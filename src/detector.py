@@ -251,6 +251,16 @@ def emit(alert, out):
     out.flush()
 
 
+def sustained_review(previous, source, epoch, rec):
+    """Advisory only: repeated elevated ICMP activity in adjacent windows."""
+    prior = previous.get(source)
+    if rec.get("icmp_per_second", 0) < ICMP_FLOOD_MIN_RATE / 2:
+        previous.pop(source, None)
+        return False
+    previous[source] = epoch
+    return prior is not None and 0 < epoch - prior <= SENSOR_WINDOW
+
+
 def check_window(rec):
     alert = check(rec)
     path = os.getenv("OASIS_ADVICE")

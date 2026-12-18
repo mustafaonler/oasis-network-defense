@@ -43,6 +43,8 @@ THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
               "arp_spoof": {"min_forged_arp_claims": 1}}
 SYSTEM = (
     "You are a SOC assistant inside an autonomous network defense system. "
+    "When review is present, summarize both verdicts in Turkish. Never claim consensus "
+    "unless outcome is agree. Opinions cannot change the actual rule decision. "
     "You receive one event as JSON with numeric fields only. Explain in Turkish, "
     "in 3-4 short sentences, why the traffic was classified as this attack "
     "and why this block duration was chosen. Use ONLY the numbers given. "

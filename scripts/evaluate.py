@@ -19,7 +19,11 @@ def score(rows):
 def evaluate(rows):
     if not rows:
         raise ValueError("empty evaluation")
-    result = {"detection": score((r["attack"], r["alert"]) for r in rows)}
+    counts = score((r["attack"], r["alert"]) for r in rows)
+    negatives = counts["fp"] + counts["tn"]
+    counts.update(accuracy=(counts["tp"] + counts["tn"]) / len(rows),
+                  false_positive_rate=counts["fp"] / negatives if negatives else None)
+    result = {"detection": counts}
     for field in ("single_correct", "multi_correct"):
         if any(field in r for r in rows):
             if not all(type(r[field]) is bool for r in rows):
