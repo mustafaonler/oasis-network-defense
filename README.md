@@ -1,18 +1,48 @@
-# OASIS — Multi-Agent Network Defense
+# OASIS — Network Defense & Multi-Agent Analysis
 
-OASIS is a network defense prototype built for a graduation project. It monitors
-traffic and SSH logs in an isolated Docker lab, detects **13 types of security
-events**, and blocks suspicious sources with nftables.
+OASIS is a graduation project that detects suspicious activity in an isolated Docker network, blocks the source, and explains the decision in Turkish on a live dashboard.
 
-**Rules decide what to block. AI agents explain why.** The firewall never waits
-for a model response, and agents cannot change the risk level or undo a block.
+**Rules control the firewall. AI agents review the evidence.** A slow or unavailable model never delays a block, and an agent cannot change the risk level or override a decision.
+
+[Architecture](#architecture) · [Detection coverage](#detection-coverage) · [Quick start](#quick-start) · [Evaluation](#evaluation)
+
+## Architecture
+
+[![OASIS flowchart: traffic moves through the Docker gateway, from packet capture and rule-based detection to firewall enforcement, agent review, and the live dashboard.](docs/oasis_infographic.png)](docs/oasis_infographic.png)
+
+1. **Observe.** A Python sensor uses Scapy to summarize traffic in five-second windows. A separate reader monitors failed SSH sign-ins.
+2. **Detect.** The detector checks packet rates, distinct ports, destination counts, and activity across sources or time windows.
+3. **Respond.** The responder checks the allowlist, selects a block duration based on risk and recent history, applies it through nftables, and records the outcome in SQLite.
+4. **Explain.** The dashboard shows live traffic, active blocks, and the evidence behind each decision. An operator can request an unblock; only the responder can apply it.
+
+> **Example:** A source probes 24 distinct TCP ports in five seconds, exceeding the 20-port threshold. With no recent blocks, it receives a five-minute block. A second scan after expiry but within the same hour raises the duration to 30 minutes. A third within that hour requires manual release.
+
+## Detection coverage
+
+OASIS distinguishes **13 security event types** across three families.
+
+| Family | Events |
+| --- | --- |
+| Scanning (7) | TCP port, slow, stealth, ACK, UDP, horizontal, and distributed scans |
+| Flooding (3) | SYN, ICMP, and UDP floods |
+| Other signals (3) | Tripwire port access, ARP spoofing, and repeated SSH authentication failures |
+
+## How the agents work
+
+The `main` branch runs a specialist and an explainer. The [multi-agent branch](https://github.com/mustafaonler/oasis-network-defense/tree/multi-agent) adds a coordinated review that you can follow in the dashboard:
+
+- The **coordinator** selects a specialist for the event type and retrieves a summary of recent blocks.
+- The **specialist** and an **independent analyst** assess the evidence separately.
+- A **local critic** compares both opinions against the rule evidence. The **explainer** summarizes the decision and flags disagreements for review.
+
+Models receive numeric evidence and predefined categories, not IP addresses, usernames, raw logs, or packet contents. Without API credentials, local rules and templates remain available.
 
 ## Quick start
 
-> **Lab use only.** OASIS changes firewall rules, and its demo generates attack
-> traffic. Use the supplied Docker lab on a machine you control.
+> [!WARNING]
+> Use only in an isolated lab you control. OASIS modifies firewall rules inside the lab, and the optional demos generate attack traffic.
 
-Requires Docker with Compose **v2.24+**. No API key is required.
+Install Docker with Compose **v2.24+**. The commands below start the coordinated multi-agent version without requiring an API key.
 
 ```sh
 git clone --branch multi-agent https://github.com/mustafaonler/oasis-network-defense.git
@@ -21,49 +51,24 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Open the [live dashboard](http://127.0.0.1:8080) to inspect traffic, alerts,
-active blocks, and each agent's assessment. Select an event to see its review
-history. The dashboard can request an unblock; the responder validates it.
-
-To stop the lab and retain event history, run `docker compose down`.
+Open the [live dashboard](http://127.0.0.1:8080). Select an event to inspect its rule evidence, block duration, and agent messages. Run `docker compose down` to stop the lab while keeping event history.
 
 <details>
-<summary>Enable AI reviews (optional)</summary>
+<summary>Enable Gemini or Anthropic reviews</summary>
 
-Copy [.env.example](.env.example) to `.env` and set either `GEMINI_API_KEY` or
-`ANTHROPIC_API_KEY`. If the lab is running, apply the change with
-`docker compose up -d --force-recreate coordinator`. Provider charges may apply.
+Copy [.env.example](.env.example) to `.env` and set either `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`. Keep the file private. Provider charges may apply.
 
-Models receive numeric evidence and predefined categories, not IP addresses,
-usernames, packet contents, or raw logs. Without credentials, OASIS uses
-local rules and explanation templates.
+If the multi-agent lab is already running, reload the coordinator:
+
+```sh
+docker compose up -d --force-recreate coordinator
+```
 
 </details>
 
-## How it works
-
-1. **Observe.** A Python sensor uses Scapy to summarize traffic in five-second
-   windows. A separate log reader tracks failed SSH sign-ins.
-2. **Detect and respond.** Rules assign risk. The responder uses nftables to
-   enforce blocks and SQLite to record decisions. Risk and repeat offenses
-   determine the duration: 5 minutes, 30 minutes, or until manual release.
-3. **Review.** A coordinator routes each block to a specialist and an independent
-   analyst. A local critic checks their assessments against the evidence.
-   The dashboard shows the result and a Turkish explanation.
-
-| Event family | Coverage |
-| --- | --- |
-| Scans | Port, slow, stealth, ACK, UDP, horizontal, distributed |
-| Floods | SYN, ICMP, UDP |
-| Other events | Tripwire port access, ARP spoofing, repeated SSH authentication failures |
-
 ## Evaluation
 
-The project evaluates **detection** and **explanation quality** separately.
-In a blinded review of 15 unique cases, 8 single-agent and 9 multi-agent
-explanations passed. This small sample does not establish a multi-agent advantage.
-External traffic results are specific to each capture, not production accuracy.
+Detection and explanation quality are measured separately. In a blinded AI review of **15 unique cases**, 8 single-agent and 9 multi-agent explanations passed. The sample was too small to establish an advantage for either approach.
 
-- [Detection results, blinded review, and API costs](docs/study/results.md)
-- [Evaluation methodology](docs/evaluation.md)
-- [Lab setup, demos, test history, and limitations](docs/lab-notes.md)
+- [Experimental results](https://github.com/mustafaonler/oasis-network-defense/blob/multi-agent/docs/study/results.md) — detection metrics, review criteria, latency, and API costs
+- [Lab guide](https://github.com/mustafaonler/oasis-network-defense/blob/multi-agent/docs/lab-notes.md) — network layout, demos, historical tests, and limitations
