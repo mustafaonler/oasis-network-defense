@@ -1,0 +1,59 @@
+{
+  "detection": {
+    "tp": 28,
+    "fp": 4,
+    "tn": 33,
+    "fn": 8,
+    "precision": 0.875,
+    "recall": 0.7777777777777778,
+    "f1": 0.8235294117647058,
+    "accuracy": 0.8356164383561644,
+    "false_positive_rate": 0.10810810810810811
+  },
+  "single": {
+    "samples": 12,
+    "calls": 13,
+    "missing_usage": 1,
+    "http_errors": {
+      "503": 1
+    },
+    "tokens": {
+      "prompt": 8877,
+      "cached": 0,
+      "answer": 1363,
+      "thinking": 0,
+      "total": 10240
+    },
+    "estimated_usd": 0.0060706,
+    "median_ms": 1479.5,
+    "no_fallback_median_ms": 1479.5,
+    "fallback_cases": 2,
+    "correct": 7
+  },
+  "multi": {
+    "samples": 12,
+    "calls": 43,
+    "missing_usage": 14,
+    "http_errors": {
+      "503": 14
+    },
+    "tokens": {
+      "prompt": 16807,
+      "cached": 0,
+      "answer": 3162,
+      "thinking": 0,
+      "total": 19969
+    },
+    "estimated_usd": 0.0129471,
+    "median_ms": 7148.0,
+    "no_fallback_median_ms": 12074,
+    "fallback_cases": 9,
+    "correct": 8
+  },
+  "paired": {
+    "single_only": 2,
+    "multi_only": 3,
+    "ties": 7,
+    "exact_mcnemar_p": 1.0
+  }
+}

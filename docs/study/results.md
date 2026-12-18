@@ -47,3 +47,19 @@ First pair per ID in listed run order: single 8/15, multi 9/15;
 Including repeated cases both scored 11/22. Three extra unique cases
 are false alerts; judging rule explanations does not establish malicious intent.
 Different run versions and six synthetic families limit generalization.
+
+## Historical API telemetry
+
+Run `python scripts/archive_report.py` offline. All 22 pairs, including repeats.
+Latency per explanation including retries and fallback, nearest-rank p95.
+Failures per application attempt, not per case. Unknown attempts lack both
+usage and error metadata; failure percentages are lower bounds.
+
+Arm | Attempts | 503 / 429 | Unknown | Recorded failure | Median / p95 ms | Fallback cases | Tokens | Estimated USD
+---|---:|---:|---:|---:|---:|---:|---:|---:
+Single |25|2 / 1|3|12.00%|1479.5 / 9175|6|16328|0.0099034
+Multi |74|14 / 0|8|18.92%|6040.5 / 17199|14|34773|0.0224109
+
+Historical pilot assumptions for Gemini 3.5 Flash-Lite: USD 0.30 input and
+2.50 output per million tokens. Only returned usage counted, not a bill.
+Runs used different instrumentation; no new paid requests were made.
