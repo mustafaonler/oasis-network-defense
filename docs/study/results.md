@@ -10,3 +10,22 @@ Only unambiguous normal and bot-origin source windows retained. Across 419 windo
 Precision 100%, recall 58.90%, F1 74.14%, FPR 0%. All misses lacked ICMP.
 This evaluates detector rules on reconstructed features, not live enforcement.
 Bot origin is not an attack label; adjacent windows are correlated.
+
+## Family vs normal (%)
+
+Run `python scripts/by_type.py`. Each synthetic row uses six labelled examples
+and the same 37 normal controls from the archived pilot. CTU uses 43 bot-origin
+ICMP windows as a scenario proxy against 346 normal windows, excluding 30 other
+bot windows. This is not independent attack-level ground truth.
+
+Family | Precision | Recall | F1 | FPR
+---|---:|---:|---:|---:
+ICMP flood (CTU proxy) |100|100|100|0
+Port scan (synthetic)|80|66.67|72.73|2.70
+SYN flood (synthetic)|80|66.67|72.73|2.70
+UDP flood (synthetic)|83.33|83.33|83.33|2.70
+UDP scan (synthetic)|100|83.33|90.91|0
+ACK scan (synthetic)|100|66.67|80|0
+Tripwire (synthetic)|85.71|100|92.31|2.70
+
+No labelled measurements here for slow, stealth, horizontal or distributed scans, ARP or SSH.
