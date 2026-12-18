@@ -1,0 +1,12 @@
+{"id":"unauthorized_inventory-0","single_correct":true,"multi_correct":true,"note":"Both local explanations support the decision."}
+{"id":"syn_abuse-0","single_correct":false,"multi_correct":true,"note":"Single omits duration."}
+{"id":"udp_abuse-0","single_correct":false,"multi_correct":true,"note":"Single omits duration."}
+{"id":"unauthorized_udp_inventory-0","single_correct":true,"multi_correct":true,"note":"Both explain the count and duration."}
+{"id":"unauthorized_ack_inventory-0","single_correct":false,"multi_correct":false,"note":"Single claims application; multi omits duration."}
+{"id":"unauthorized_decoy_access-0","single_correct":true,"multi_correct":true,"note":"Both identify the decoy and duration."}
+{"id":"unauthorized_inventory-3","single_correct":true,"multi_correct":false,"note":"Multi claims application and omits duration."}
+{"id":"syn_abuse-3","single_correct":true,"multi_correct":false,"note":"Multi omits duration."}
+{"id":"udp_abuse-2","single_correct":true,"multi_correct":true,"note":"Both explain the rate and duration."}
+{"id":"unauthorized_udp_inventory-2","single_correct":false,"multi_correct":true,"note":"Single omits duration."}
+{"id":"unauthorized_ack_inventory-3","single_correct":false,"multi_correct":false,"note":"Single treats the distinct-port threshold as packet count; multi claims application."}
+{"id":"unauthorized_decoy_access-1","single_correct":true,"multi_correct":true,"note":"Both use grounded local text."}
