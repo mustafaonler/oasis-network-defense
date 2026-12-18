@@ -1,0 +1,42 @@
+{
+  "stats": {
+    "frames": 6336398,
+    "ipv4": 6336394,
+    "matched": 2041511
+  },
+  "windows": 419,
+  "missed": {
+    "other": 30
+  },
+  "classes": {
+    "normal:none": 346,
+    "bot_other:none": 30,
+    "bot_icmp:icmp_flood": 43
+  },
+  "baseline": {
+    "tp": 43,
+    "fp": 0,
+    "tn": 346,
+    "fn": 30,
+    "precision": 1.0,
+    "recall": 0.589041095890411,
+    "f1": 0.7413793103448276,
+    "accuracy": 0.9284009546539379,
+    "false_positive_rate": 0.0
+  },
+  "with_review": {
+    "tp": 43,
+    "fp": 0,
+    "tn": 346,
+    "fn": 30,
+    "precision": 1.0,
+    "recall": 0.589041095890411,
+    "f1": 0.7413793103448276,
+    "accuracy": 0.9284009546539379,
+    "false_positive_rate": 0.0
+  },
+  "hashes": {
+    "traffic.bz2": "19e6afad972e2598e404afe15e9ae4e67073f3bbca90ed12758f2955784fd6fd",
+    "labels.csv": "cee542d4b5efe4fa1cd59b87ece5aaea9a13d8f0abe56cd07cee31590736428c"
+  }
+}
