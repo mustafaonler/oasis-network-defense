@@ -239,6 +239,7 @@ Geçici sağlayıcı hataları için sınırlı yeniden deneme vardır; kota ve 
 | Çalışma | Arşivlenmiş sonuç | Yorum sınırı |
 | --- | --- | --- |
 | CTU-13, 11. senaryo | 419 eşleşen kaynak penceresinde 43 doğru alarm, 30 kaçırılan pozitif pencere, 346 doğru negatif ve 0 yanlış alarm | Pozitif etiket botnet kaynağını temsil eder; tek tek saldırı türlerini veya canlı müdahaleyi doğrulamaz. |
+| CIC-IDS2017 Cuma, port taraması (ham paketler) | Yön ve zamanı kesin eşleşen paketlerle 49 tarama grubunun 40'ı yakalandı (8 kaçırıldı, 1 eşleşmedi); 19.972 normal pencerede 0 yanlış alarm. Kaçırılan 79 pencerede yalnızca 1–9 port var | Yalnızca tek kaynaklı `port_scan` kuralı ölçüldü; pencereler saate hizalıdır ve birbirine bağlıdır. Eşik ve politika değiştirilmedi. |
 | Tek ve çok ajanlı açıklama | 15 benzersiz vakada tek ajan 8, çok ajan 9 geçer değerlendirme | Mimari etiketleri gizlenmiş arşiv değerlendirmesidir; tek bir yapay zekâ değerlendiricisi ve küçük örneklem üstünlük kanıtlamaz. |
 | API çağrıları | 22 kayıtlı çiftte medyan süre tek ajan için 1,48 sn, çok ajan için 6,04 sn | Geçmiş koşulara aittir. Eksik kullanım metadatası nedeniyle maliyet tahminleri fatura, kayıtlı hata oranları da kesin hata oranı değildir. |
 

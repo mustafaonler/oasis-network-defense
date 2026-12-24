@@ -100,15 +100,18 @@ def evaluate_capture(path, labels, original_groups):
             observed_flags[str(sorted(str(f) for f in flags_seen[key]))] += 1
     totals = Counter()
     group_hits = {}
+    missed_ports = Counter()      # how far below the threshold the missed scan windows were
     for (source, slot), kinds in truth.items():
         if kinds not in ({"benign"}, {"portscan"}):
             excluded["mixed_or_other_windows"] += 1
             continue
+        count = len(ports.get((source, slot), ()))
         result = detector.check(dict(source_ip="192.0.2.1", window_end=slot*5+5,
-                                     unique_ports=len(ports.get((source, slot), ())),
-                                     syn_per_second=0, unique_dst_ips=0))
+                                     unique_ports=count, syn_per_second=0, unique_dst_ips=0))
         hit = bool(result and result["attack_type"] == "port_scan")
         totals[("tp" if hit else "fn") if kinds == {"portscan"} else ("fp" if hit else "tn")] += 1
+        if kinds == {"portscan"} and not hit:
+            missed_ports["0" if not count else "1-4" if count < 5 else "5-9" if count < 10 else "10-19"] += 1
         group_hits[source, slot] = hit
     resolved = Counter()
     for group in original_groups:
@@ -118,6 +121,7 @@ def evaluate_capture(path, labels, original_groups):
         else:
             resolved["any_hit" if any(group_hits[group[0], s] for s in slots) else "no_hit"] += 1
     return dict(packets=packet_count, windows=totals, excluded=excluded,
+                missed_scan_windows_by_unique_ports=missed_ports,
                 csv_groups=len(original_groups), csv_groups_on_matched_windows=resolved,
                 portscan_matched_forward_flag_sets=observed_flags)
 
