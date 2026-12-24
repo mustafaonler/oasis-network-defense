@@ -191,8 +191,9 @@ ids = [r[0] for r in db.execute(\"SELECT id FROM events WHERE action='block' AND
 for table in ('explanations', 'analyses'):
     labels = [r[0] or '' for i in ids for r in db.execute('SELECT model FROM %s WHERE event_id=?' % table, (i,))]
     ok = sum('(verified)' in m for m in labels)
-    print('%-12s %d block events, %d verified, %d template fallback, %d not yet done'
-          % (table, len(ids), ok, len(labels) - ok, len(ids) - len(labels)))" "$T0"
+    local = sum('local-consensus' in m for m in labels)   # agents agreed: local text by design
+    print('%-12s %d block events, %d verified, %d local consensus, %d template fallback, %d not yet done'
+          % (table, len(ids), ok, local, len(labels) - ok - local, len(ids) - len(labels)))" "$T0"
 
 say "Report"
 printf '%-24s | %-38s | %-40s | %s\n' "phase" "expected" "actual" "result"

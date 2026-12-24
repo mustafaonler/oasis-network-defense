@@ -65,7 +65,9 @@ class CallWithRetry(unittest.TestCase):
 
     def test_5xx_then_success(self):
         fn = flaky(ServerError(), "ok")
-        self.assertEqual(self.run_it(fn), ("ok", True))
+        with self.assertLogs("retry", level="WARNING") as logs:
+            self.assertEqual(self.run_it(fn), ("ok", True))
+        self.assertIn("status=503", logs.output[0])
         self.assertEqual((len(fn.calls), self.slept), (2, [2.0]))
 
     def test_5xx_twice_raises_marked(self):
@@ -128,7 +130,7 @@ class Agents(unittest.TestCase):
     def test_explainer_fallback_after_failed_retry(self):
         explainer.llm_text_gemini = flaky(ServerError(), ServerError())
         label, text = explainer.explain(explainer.build_payload(ROW), False)
-        self.assertEqual(label, "mock(fallback)")
+        self.assertEqual(label, "mock(fallback) [retry]")
         self.assertIn("[LLM hatasi: ServerError, tekrar denendi]", text)
 
     def test_explainer_client_error_falls_back_at_once(self):

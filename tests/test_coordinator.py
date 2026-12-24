@@ -1,6 +1,7 @@
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -44,6 +45,23 @@ class Team(unittest.TestCase):
         self.assertIn("port_scan: 1", review["messages"][1]["text"])
         self.assertEqual(sum(m["calls"] for m in review["messages"]), 0)
 
+    def test_consensus_skips_generation(self):
+        self.insert()
+        def answer(provider, model, prompt, payload):
+            if prompt == c.PROMPT:
+                return '{"verdict":"confirm","reason":"Threshold met."}'
+            return '{"verdict":"confirm","confidence":"high","risk_opinion":"keep","reasons":["Threshold met."]}'
+        with patch.object(c.specialist, "pick_provider", return_value="gemini"), \
+             patch.object(c.specialist, "call_llm", side_effect=answer) as api, \
+             patch.object(c.explainer, "explain") as generate:
+            c.run_once(self.db)
+        generate.assert_not_called()
+        self.assertEqual(api.call_count, 2)
+        messages = dashboard.load_events(self.db)[0]["review"]["messages"]
+        self.assertEqual(messages[-1]["model"], "local-consensus")
+        self.assertIn("300 saniye", messages[-1]["text"])
+        self.assertEqual(sum(m["calls"] for m in messages), 2)
+
     def test_model_disagreement_and_privacy(self):
         self.insert()
         def answer(provider, model, prompt, payload):
@@ -84,6 +102,22 @@ class Team(unittest.TestCase):
                 llm.assert_called_once()
                 self.assertNotIn(note["ip"], str(llm.call_args))
                 self.assertIn("Tekrarlanan", json.loads((root / "assessment.json").read_text())["text"])
+
+    def test_parallel_reviews(self):
+        self.insert()
+        ready = threading.Barrier(2, timeout=3)
+        def concurrent(fn):
+            def run(*args):
+                ready.wait()
+                return fn(*args)
+            return run
+        with patch.object(c, "analyst", concurrent(c.analyst)), \
+             patch.object(c.specialist, "analyze", concurrent(c.specialist.analyze)):
+            c.run_once(self.db, True)
+        trace = dashboard.load_events(self.db)[0]["review"]["messages"]
+        self.assertEqual([m["sender"] for m in trace[2:4]], ["PortScanAgent", "Analyst"])
+        self.assertGreaterEqual(trace[-1]["elapsed_ms"], 0)
+        self.assertEqual(c.calls("mock(fallback) [retry]"), 2)
 
     def test_all_profiles(self):
         for kind in c.specialist.AGENTS:

@@ -1,4 +1,5 @@
 """Single-worker advisory pipeline. Only fixed enums and numbers cross the LLM boundary."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import time
 import explainer
 import policy
 import specialist
+from retry import call_with_retry, log_failure
 
 PROMPT = """Independently assess the event against its thresholds and prior block counts.
 Do not assume past blocks prove intent. Consider benign alternatives. Return only JSON
@@ -34,20 +36,26 @@ def memory(db, row):
 
 def analyst(payload, mock):
     provider = None if mock else specialist.pick_provider()
+    count = 0
     if provider:
         try:
             model = specialist.model_for(provider)
-            result = json.loads(specialist.call_llm(provider, model, PROMPT, payload))
+            def request():
+                nonlocal count
+                count += 1
+                return specialist.call_llm(provider, model, PROMPT, payload)
+            raw, _ = call_with_retry(request)
+            result = json.loads(raw)
             reason = result["reason"]
             if (result["verdict"] not in LABEL or not isinstance(reason, str)
                     or not 1 <= len(reason.strip()) <= 500 or specialist.unbacked([reason], payload)):
                 raise ValueError("unsupported opinion")
-            return result["verdict"], reason, model, 1
-        except Exception:
-            pass
+            return result["verdict"], reason, model, count
+        except Exception as exc:
+            log_failure("analyst", exc)
     n = sum(payload["history"].values())
     return ("uncertain", f"Son saatte {n} önceki engel var. Geçmiş tek başına niyet kanıtı değil.",
-            "yedek" if provider else "yerel", int(bool(provider)))
+            "yedek" if provider else "yerel", count)
 
 
 def critic(kind, payload, opinion, verdict):
@@ -66,16 +74,20 @@ def calls(label):
 def process(db, row, mock=False):
     eid, _, ip, kind, risk, _, dur, mode, raw, epoch = row
     messages = []
+    started = time.monotonic()
 
     def save(stage, status="running"):
+        if messages:
+            messages[-1]["elapsed_ms"] = round((time.monotonic() - started) * 1000)
         db.execute("INSERT OR REPLACE INTO collaboration VALUES(?,?,?,?,?)",
                    (eid, status, stage, json.dumps(messages, ensure_ascii=False), time.time()))
         db.commit()
         return time.monotonic()
 
-    def send(sender, target, text, start, model="yerel", attempts=0):
+    def send(sender, target, text, start, model="yerel", attempts=0, duration=None):
         messages.append(dict(sender=sender, target=target, text=text, model=model,
-                             ms=round((time.monotonic()-start)*1000), calls=attempts))
+                             ms=duration if duration is not None else round((time.monotonic()-start)*1000),
+                             calls=attempts))
 
     start = save("Coordinator")
     if kind not in specialist.AGENTS or risk != policy.RISK[kind] or mode not in ("enforce", "dry-run"):
@@ -90,13 +102,23 @@ def process(db, row, mock=False):
     history = {k: n for k, n in memory(db, row).items() if k in specialist.AGENTS}
     summary = ", ".join(f"{k}: {n}" for k, n in history.items()) or "önceki engel yok"
     send("Memory", "Analyst", "Aynı kaynak · son saat: " + summary, start)
-    start = save(specialist.AGENTS[kind])
-    agent, model, op = specialist.analyze(kind, ev, mock, risk, repeat)
-    send(agent, "Critic", LABEL[op["verdict"]] + " · " + " ".join(op["reasons"]), start, model, calls(model))
-    start = save("Analyst")
     payload = specialist.build_payload(kind, ev, risk, repeat)
-    verdict, reason, source, count = analyst(dict(payload, history=history), mock)
-    send("Analyst", "Critic", LABEL[verdict] + " · " + reason, start, source, count)
+    start = save(specialist.AGENTS[kind] + " + Analyst")
+
+    def independent_review():
+        begin = time.monotonic()
+        result = analyst(dict(payload, history=history), mock)
+        return result, round((time.monotonic() - begin) * 1000)
+
+    # Keep SQLite writes on the coordinator thread and preserve trace order.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(independent_review)
+        agent, model, op = specialist.analyze(kind, ev, mock, risk, repeat)
+        send(agent, "Critic", LABEL[op["verdict"]] + " · " + " ".join(op["reasons"]), start, model, calls(model))
+        if not pending.done():
+            save("Analyst")
+        (verdict, reason, source, count), elapsed = pending.result()
+    send("Analyst", "Critic", LABEL[verdict] + " · " + reason, start, source, count, elapsed)
     start = save("Critic")
     outcome, assessment = critic(kind, payload, op, verdict)
     send("Critic", "Coordinator", assessment, start)
@@ -104,7 +126,10 @@ def process(db, row, mock=False):
     p["review"] = dict(specialist=op["verdict"], analyst=verdict, outcome=outcome)
     send("Coordinator", "Explainer", f'Uzman: {LABEL[op["verdict"]]} · Analist: {LABEL[verdict]}', start)
     start = save("Explainer")
-    label, explanation = explainer.explain(p, mock)
+    if outcome == "agree" and op["confidence"] == "high" and "(verified)" in model:
+        label, explanation = "local-consensus", explainer.template_text(p)
+    else:
+        label, explanation = explainer.explain(p, mock)
     explanation += " " + assessment
     send("Explainer", "Panel", explanation, start, label, calls(label))
     ts = time.strftime("%Y-%m-%dT%H:%M:%S")
@@ -145,7 +170,8 @@ def review_notice(folder, mock=False):
         alternative = {"maintenance": "Planlı bakım olabilir.", "monitoring": "Rutin izleme olabilir.",
                        "unknown": "Neden belirlenemedi."}[result["alternative"]]
         text = pattern + " · " + alternative
-    except Exception:
+    except Exception as exc:
+        log_failure("review_notice", exc)
         text = "Model yanıtı doğrulanamadı; yerel öneri geçerli."
     temp = output.with_suffix(".tmp")
     temp.write_text(json.dumps(dict(ip=ip, epoch=note["epoch"], text=text,

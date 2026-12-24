@@ -49,9 +49,49 @@
   </section>
 
   <section class="panel p-lab">
-    <h2>Lab şeması</h2>
+    <h2>Ağ topolojisi</h2>
     <div class="diagram-wrap"><svg id="diagram" viewBox="0 0 940 380" role="img"
-      aria-label="Lab konteynerleri ve durumları"></svg></div>
+      aria-label="Kaynak cihazlar, yönlendirici, korunan sunucu ve servisler">
+      <defs>
+        <linearGradient id="metal" x2="0.25" y2="1">
+          <stop stop-color="#496997"/><stop offset="1" stop-color="#182d51"/>
+        </linearGradient>
+        <linearGradient id="display" x2="1" y2="1">
+          <stop stop-color="#154763"/><stop offset="1" stop-color="#081429"/>
+        </linearGradient>
+        <g id="device-client" stroke-linejoin="round">
+          <rect x="13" y="3" width="74" height="49" rx="5" fill="url(#metal)" stroke="#89ceff"/>
+          <rect x="17" y="7" width="66" height="41" rx="2" fill="url(#display)"/>
+          <path d="M24 17l6 5-6 5m10 0h9M24 35h21m4 0h9" fill="none" stroke="#63e5ff" stroke-width="2"/>
+          <path d="M24 40h12m4 0h24M66 16h10m-14 5h14" stroke="#5698c2" stroke-width="2"/>
+          <path d="M13 52h74l11 10H2z" fill="#6589b8" stroke="#acd9ff"/>
+          <path d="M2 62h96l-3 4H5zM40 57h20l4 4H36z" fill="#243e60"/>
+          <path d="M76 64h9" stroke="#64fff5"/>
+        </g>
+        <g id="device-router" stroke-linejoin="round">
+          <path d="M3 40l16-24h62l16 24v21H3z" fill="url(#metal)" stroke="#74c9ff"/>
+          <path d="M3 40h94v21H3z" fill="#10213b" stroke="#80deff"/>
+          <path d="M9 50h70" stroke="#6596bf" stroke-width="10" stroke-dasharray="10 4"/>
+          <path d="M10 50h69" stroke="#081521" stroke-width="7" stroke-dasharray="8 6"/>
+          <path d="M11 55h70" stroke="#60fadb" stroke-width="1.5" stroke-dasharray="3 11"/>
+          <circle cx="87" cy="50" r="3" fill="#66f4e4"/>
+          <path d="M16 32h13m-9-4-4 4 4 4m64-4H71m9-4 4 4-4 4" fill="none" stroke="#8fefff" stroke-width="2"/>
+          <path d="M50 1l15 6v10q0 13-15 20-15-7-15-20V7z" fill="#134d73" stroke="#65efff" stroke-width="1.6"/>
+          <path d="M43 18l5 5 9-11" stroke="#91ffeb" stroke-width="3" fill="none"/>
+        </g>
+        <g id="rack">
+          <path d="M13 0h74l-7 6H6z" fill="#5074a2"/>
+          <path d="M80 6l7-6v14l-7 6z" fill="#263b61"/>
+          <rect x="6" y="6" width="74" height="14" rx="3" fill="url(#metal)" stroke="#90b7ee"/>
+          <path d="M13 13h30" stroke="#091a34" stroke-width="7" stroke-dasharray="3 2"/>
+          <path d="M51 13h9" stroke="#90b7ee" stroke-width="2"/>
+          <circle cx="67" cy="13" r="2" fill="#70d6fc"/><circle cx="74" cy="13" r="2" fill="#69edba"/>
+        </g>
+        <g id="device-server">
+          <use href="#rack" x="3" y="1"/><use href="#rack" x="3" y="23"/><use href="#rack" x="3" y="45"/>
+        </g>
+      </defs>
+    </svg></div>
     <div class="legend-groups">
       <div class="legend-group">
         <span class="legend-title">Kutu durumu</span>
@@ -85,8 +125,7 @@
           <tr><td>Victim (Kurban)</td><td>Korunan web sunucusu.</td><td>10.10.2.10, web (port 80) · victim-net (kurban ağı) 10.10.2.0/24</td></tr>
           <tr><td>oasis-data (Veri Deposu)</td><td>Bütün bileşenlerin ortak okuduğu olay kayıt alanı.</td><td>oasis.db (SQLite) ve JSONL kayıt dosyaları</td></tr>
           <tr><td>Detector (Tespit Edici)</td><td>Ölçümleri tespit kurallarına göre değerlendirir ve alarm üretir.</td><td>ağ erişimi yok (network: none)</td></tr>
-          <tr><td>Explainer (Açıklayıcı Ajan)</td><td>Yapay zekâ (LLM) ile bir engelin nedenini Türkçe açıklar.</td><td>yönetim ağı (mgmt)</td></tr>
-          <tr><td>Specialist (Uzman Ajan)</td><td>Saldırı türüne özel uzman ajanlar olay hakkında görüş bildirir.</td><td>yönetim ağı (mgmt)</td></tr>
+          <tr><td>Coordinator (Koordinatör)</td><td>Geçmişi inceler, uzman ve analist görüşlerini karşılaştırır ve Türkçe açıklamayı hazırlar. Engelleme kararını değiştirmez.</td><td>yönetim ağı (mgmt)</td></tr>
           <tr><td>Dashboard (Panel)</td><td>Bu sayfa: izleme yapar, tek işlem olarak engel kaldırma isteği gönderir.</td><td>yalnızca 127.0.0.1 adresinde</td></tr>
         </tbody>
       </table>

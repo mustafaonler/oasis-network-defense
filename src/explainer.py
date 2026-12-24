@@ -13,7 +13,7 @@ import sys
 import time
 
 import policy
-from retry import call_with_retry
+from retry import call_with_retry, gemini
 
 DB_FILE = "data/oasis.db"
 MODELS = {"gemini": os.environ.get("OASIS_MODEL", "gemini-3.5-flash-lite"),
@@ -42,6 +42,10 @@ THRESHOLDS = {"port_scan": {"min_unique_ports": 20},
                                    "min_ports_per_source": 3},
               "arp_spoof": {"min_forged_arp_claims": 1}}
 SYSTEM = (
+    "For dry-run, describe a simulation only. Never claim a block was applied. "
+    "State the selected duration explicitly in seconds, or until manual release. "
+    "Use the risk and selected duration, not an inferred intent, tool or service. "
+    "Do not mention missing reviews. Avoid field names. "
     "You are a SOC assistant inside an autonomous network defense system. "
     "When review is present, summarize both verdicts in Turkish. Never claim consensus "
     "unless outcome is agree. Opinions cannot change the actual rule decision. "
@@ -53,8 +57,7 @@ SYSTEM = (
     "(applied_step is the result). Give that reason for the duration. "
     "tripwire_hits counts connection attempts to ports where no lab service runs. "
     "For stealth_scan (a NULL/FIN/XMAS scan), stealth_ports counts the distinct ports "
-    "probed with TCP flag combinations a real connection never uses, done to map open "
-    "ports while dodging the SYN rules. "
+    "observed with those TCP flag combinations. "
     "For icmp_flood (a ping flood, denial of service), icmp_per_second is the rate of ICMP "
     "packets from one source and icmp_count is the total in the window. "
     "For udp_scan (a UDP port scan), udp_ports is the number of distinct UDP ports probed. "
@@ -63,13 +66,13 @@ SYSTEM = (
     "For slow_scan (a port scan spread over time), slow_scan_ports is the number of distinct "
     "ports the source probed over slow_scan_window_seconds, while staying under the one-window "
     "limit each window (unique_ports). "
-    "For ack_scan (nmap -sA, firewall mapping), ack_ports is the number of distinct ports hit "
+    "For ack_scan, ack_ports is the number of distinct ports hit "
     "with ACK-only packets. For horizontal_scan, unique_dst_ips is how many distinct hosts the "
     "source probed. "
     "For distributed_scan, target_unique_ports is the number of distinct ports of one "
     "target probed by distributed_sources sources together, and unique_ports is this "
     "source's share. "
-    "For arp_spoof (a man-in-the-middle attempt), gw_impersonation counts forged ARP "
+    "For arp_spoof, gw_impersonation counts forged ARP "
     "claims of the gateway's address, binding_conflicts counts claims of an address "
     "another host was using, and arp_claimed_ips is how many addresses were claimed. "
     "Do not invent facts, do not give commands, do not suggest actions."
@@ -115,78 +118,22 @@ def build_payload(row, repeat=None):
 
 
 def template_text(p):
-    e, t = p["evidence"], p["rule_threshold"]
-    if p["attack_type"] == "port_scan":
-        why = (f"Tek bir 5 saniyelik pencerede {e['unique_ports']} farklı porta SYN "
-               f"gönderildi (eşik {t.get('min_unique_ports')}). Normal kullanımda "
-               "bu sayı 1-3 civarındadır, bu yüzden port taraması sayıldı.")
-    elif p["attack_type"] == "syn_flood":
-        why = (f"{e['unique_ports']} porta saniyede {e['syn_per_second']} SYN "
-               f"gönderildi (eşik {t.get('min_syn_per_second')} SYN/sn). "
-               "Tek porta bu hız SYN Flood belirtisidir.")
-    elif p["attack_type"] == "tripwire":
-        why = (f"Tek bir 5 saniyelik pencerede tuzak portlara {e.get('tripwire_hits')} "
-               f"bağlantı denemesi yapıldı (eşik {t.get('min_tripwire_hits')}). Bu portlarda "
-               "laboratuvarda hiçbir servis çalışmadığı için deneme yoklama sayıldı.")
-    elif p["attack_type"] == "stealth_scan":
-        why = (f"Tek bir 5 saniyelik pencerede {e.get('stealth_ports')} farklı port NULL/FIN/XMAS "
-               f"bayraklarıyla yoklandı (eşik {t.get('min_stealth_ports')}). Normal bir bağlantı bu "
-               "bayrak birleşimlerini kullanmaz; bu, SYN kurallarından kaçmaya çalışan gizli bir "
-               "tarama (reconnaissance) belirtisidir.")
-    elif p["attack_type"] == "icmp_flood":
-        why = (f"Tek bir kaynaktan saniyede {e.get('icmp_per_second')} ICMP paketi gönderildi "
-               f"(pencerede toplam {e.get('icmp_count')}, eşik {t.get('min_icmp_per_second')} ICMP/sn). "
-               "Normal bir tanılama ping'i bu hıza ulaşmaz; bu bir ping seli (ICMP flood) belirtisidir.")
-    elif p["attack_type"] == "udp_scan":
-        why = (f"Tek bir 5 saniyelik pencerede {e.get('udp_ports')} farklı UDP portu yoklandı "
-               f"(eşik {t.get('min_udp_ports')}). Lab DNS sorguları sayılmadığı için normal trafik "
-               "neredeyse hiç UDP portu yoklamaz; bu bir UDP port taraması belirtisidir.")
-    elif p["attack_type"] == "udp_flood":
-        why = (f"Tek bir kaynaktan saniyede {e.get('udp_per_second')} UDP paketi gönderildi "
-               f"(pencerede toplam {e.get('udp_count')}, eşik {t.get('min_udp_per_second')} UDP/sn). "
-               "Bu hacim normal trafikle açıklanamaz; bu bir UDP sel (flood) saldırısı belirtisidir.")
-    elif p["attack_type"] == "slow_scan":
-        why = (f"Son {e.get('slow_scan_window_seconds')} saniyede tek kaynak toplam "
-               f"{e.get('slow_scan_ports')} farklı portu yokladı (eşik {t.get('min_slow_scan_ports')}), "
-               "her pencerede tek seferlik eşiğin altında kalarak. Taramayı zamana yayarak gizlemeye "
-               "çalışan yavaş bir port taramasıdır.")
-    elif p["attack_type"] == "ack_scan":
-        why = (f"Tek bir 5 saniyelik pencerede {e.get('ack_ports')} farklı port yalnızca ACK "
-               f"bayraklı paketlerle yoklandı (eşik {t.get('min_ack_ports')}). Gerçek bir bağlantı "
-               "bare ACK'i yalnızca konuştuğu porta gönderir; bu, güvenlik duvarı kurallarını "
-               "haritalamaya yönelik bir ACK taramasıdır (nmap -sA).")
-    elif p["attack_type"] == "ssh_bruteforce":
-        why = (f"{e['auth_window_seconds']} saniyede {e['failed_passwords']} başarısız SSH parola "
-               "denemesi görüldü. Bu, hesabın ele geçirildiğini göstermez.")
-    elif p["attack_type"] == "horizontal_scan":
-        why = (f"Tek bir 5 saniyelik pencerede tek kaynak {e.get('unique_dst_ips')} farklı hedef "
-               f"host'u yokladı (eşik {t.get('min_dst_hosts')}). Normal trafik tek bir host ile "
-               "konuşur; bu, bir servisin hangi makinede olduğunu bulmaya yönelik yatay taramadır.")
-    elif p["attack_type"] == "distributed_scan":
-        why = (f"Tek bir 5 saniyelik pencerede {e.get('distributed_sources')} kaynak aynı hedefin "
-               f"toplam {e.get('target_unique_ports')} farklı portunu yokladı (eşik "
-               f"{t.get('min_target_unique_ports')}); bu kaynağın payı {e.get('unique_ports')} port. "
-               "Tarama kaynaklara bölündüğü için tek tek eşiğin altında kalsa da dağıtık tarama sayıldı.")
-    elif p["attack_type"] == "arp_spoof":
-        why = (f"Tek bir 5 saniyelik pencerede sahte ARP mesajları görüldü: gateway adresini "
-               f"sahiplenme {e.get('gw_impersonation')}, başka bir cihazın adresini sahiplenme "
-               f"{e.get('binding_conflicts')} (eşik {t.get('min_forged_arp_claims')}). Bu, trafiği "
-               "araya girerek okumaya yönelik bir ortadaki adam (MITM) girişimidir.")
+    from specialist import rule_opinion
+    kind = p["attack_type"]
+    if kind in THRESHOLDS:
+        why = " ".join(rule_opinion(kind, p)["reasons"])
     else:
-        why = "Kural eşiği aşıldı."
+        why = "Bu olay için doğrulanmış eşik bilgisi yok."
     d = p["block_duration_seconds"]
-    dur = "elle kaldırılana kadar" if d == "until_manual_unblock" else f"{d // 60} dakika"
+    dur = "elle kaldırılana kadar" if d == "until_manual_unblock" else f"{d} saniye"
     r = p.get("repeat_rule")
-    if r is None:
-        return f"{why} Risk seviyesi {p['risk']}, kaynak {dur} engellendi."
-    if r["prior_blocks_last_hour"] == 0:
-        step = (f"Kaynak son 1 saatte engellenmemişti, bu yüzden risk seviyesinin "
-                f"başlangıç basamağı ({r['start_step_for_risk']}) uygulandı.")
-    else:
-        step = (f"Kaynak son 1 saatte {r['prior_blocks_last_hour']} kez daha engellendiği "
-                f"için başlangıç basamağı {r['start_step_for_risk']} yerine "
-                f"{r['applied_step']} uygulandı.")
-    return f"{why} Risk seviyesi {p['risk']}. {step} Kaynak {dur} engellendi."
+    step = ""
+    if r:
+        step = (f" Son saatte aynı modda {r['prior_blocks_last_hour']} önceki karar var. "
+                f"Başlangıç basamağı: {r['start_step_for_risk']}, seçilen basamak: {r['applied_step']}.")
+    action = ("Simülasyon: gerçek engelleme yapılmadı. Önerilen süre"
+              if p.get("mode") == "dry-run" else "Engelleme kararı için seçilen süre")
+    return f"{kind}: {why} Risk: {p['risk']}.{step} {action}: {dur}."
 
 
 def llm_text_gemini(p, model):
@@ -195,7 +142,7 @@ def llm_text_gemini(p, model):
     # v1beta: on the v1 API (google-genai 3.x default) some models reject system_instruction.
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"],
                          http_options=types.HttpOptions(timeout=20000, api_version="v1beta"))
-    r = client.models.generate_content(
+    r = gemini.generate(client,
         model=model, contents=json.dumps(p),
         config=types.GenerateContentConfig(
             system_instruction=SYSTEM, max_output_tokens=4000, temperature=0))
@@ -218,7 +165,7 @@ def llm_text_anthropic(p, model):
 
 def pick_provider():
     if os.environ.get("GEMINI_API_KEY"):
-        return "gemini"
+        return "gemini" if gemini.available() else None
     if os.environ.get("ANTHROPIC_API_KEY"):
         return "anthropic"
     return None
@@ -266,16 +213,27 @@ def explain(p, mock):
     if provider is None:
         return "mock", template_text(p)
     model = MODELS[provider]
+    retried = False
     try:
         fn = llm_text_gemini if provider == "gemini" else llm_text_anthropic
         raw, retried = call_with_retry(fn, p, model)   # one retry on HTTP 5xx / timeout
         text = raw.replace("`", "").replace("**", "")
     except Exception as e:
         again = ", tekrar denendi" if getattr(e, "oasis_retried", False) else ""
-        return "mock(fallback)", template_text(p) + f" [LLM hatasi: {type(e).__name__}{again}]"
+        label = "mock(fallback) [retry]" if retried or again else "mock(fallback)"
+        return label, template_text(p) + f" [LLM hatasi: {type(e).__name__}{again}]"
     bad = verify(text, p)
     if bad:
-        return "mock(fallback)", template_text(p) + " [Dogrulama basarisiz, kanitta olmayan sayilar: " + ", ".join(bad) + "]"
+        label = "mock(fallback) [retry]" if retried else "mock(fallback)"
+        return label, template_text(p) + " [Dogrulama basarisiz, kanitta olmayan sayilar: " + ", ".join(bad) + "]"
+    if p.get("mode") == "dry-run":
+        duration = p["block_duration_seconds"]
+        missing = (isinstance(duration, int) and
+                   not re.search(rf"\b{duration}\s*(?:saniye|sn\b)", text, re.I))
+        if missing or re.search(r"engellen(?:di|miş)|uygulan(?:dı|mış)|bloklan(?:dı|mış)|"
+                                r"bloke edil(?:di|miş)|nmap|kesinlikle", text, re.I):
+            return "mock(fallback)" + (" [retry]" if retried else ""), template_text(p)
+        text = "Simülasyon: gerçek engelleme yapılmadı. " + text
     return f"{provider}:{model} (verified)" + (" [retry]" if retried else ""), text
 
 

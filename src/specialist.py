@@ -15,7 +15,7 @@ import sys
 import time
 
 import policy
-from retry import call_with_retry
+from retry import call_with_retry, gemini
 
 DB_FILE = "data/oasis.db"
 WINDOW_SECONDS = 5
@@ -179,7 +179,7 @@ def load_env(path=".env"):
 
 def pick_provider():
     if os.environ.get("GEMINI_API_KEY"):
-        return "gemini"
+        return "gemini" if gemini.available() else None
     if os.environ.get("ANTHROPIC_API_KEY"):
         return "anthropic"
     return None
@@ -268,7 +268,7 @@ def call_llm(provider, model, system, payload):
         # v1beta: on the v1 API (google-genai 3.x default) some models reject system_instruction.
         client = genai.Client(api_key=os.environ["GEMINI_API_KEY"],
                               http_options=types.HttpOptions(timeout=20000, api_version="v1beta"))
-        r = client.models.generate_content(
+        r = gemini.generate(client,
             model=model, contents=json.dumps(payload),
             config=types.GenerateContentConfig(
                 system_instruction=system, max_output_tokens=4000, temperature=0,
@@ -377,6 +377,7 @@ def analyze(atype, ev, mock, risk="medium", repeat=None):
     if provider is None:
         return agent, "rules", rule_opinion(atype, p)
     model = model_for(provider)
+    retried = False
     try:
         # one retry on HTTP 5xx / timeout; bad JSON or invented numbers are not retried
         raw, retried = call_with_retry(call_llm, provider, model, COMMON + " " + FOCUS[atype], p)
@@ -388,7 +389,7 @@ def analyze(atype, ev, mock, risk="medium", repeat=None):
             op["risk_opinion"] = "keep"   # already at the top level
         return agent, f"{provider}:{model} (verified)" + (" [retry]" if retried else ""), op
     except Exception as ex:
-        again = ",retried" if getattr(ex, "oasis_retried", False) else ""
+        again = ",retried" if retried or getattr(ex, "oasis_retried", False) else ""
         return agent, f"rules(fallback:{type(ex).__name__}{again})", rule_opinion(atype, p)
 
 

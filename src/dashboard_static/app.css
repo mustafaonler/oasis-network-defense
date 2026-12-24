@@ -106,6 +106,7 @@ main { max-width: 1320px; margin: 0 auto; padding: 22px 24px 56px; display: grid
   border-radius: 12px; padding: 16px 18px; display: flex; align-items: center; gap: 14px;
   box-shadow: var(--shadow);
 }
+.card[hidden] { display: none; }   /* .card sets display:flex, which would win over [hidden] */
 .card .ico {
   width: 44px; height: 44px; border-radius: 10px; flex: none;
   display: grid; place-items: center; background: var(--node-bg); color: var(--muted);
@@ -124,12 +125,34 @@ main { max-width: 1320px; margin: 0 auto; padding: 22px 24px 56px; display: grid
   padding: 24px; min-width: 0; box-shadow: var(--shadow);
 }
 
+.card:not(.hot) .ico {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.card.c-teal .ico { color: var(--normal); }
+.p-lab {
+  --signal: color-mix(in srgb, var(--accent) 70%, #00bcdb);
+  background: radial-gradient(ellipse at 50% 12%, color-mix(in srgb, var(--signal) 10%, transparent), transparent 55%), var(--surface);
+}
+.p-lab .diagram-wrap {
+  background: radial-gradient(circle, color-mix(in srgb, var(--line) 36%, transparent) 1px, transparent 1.2px) center / 16px 16px;
+}
+#diagram .device-shadow { fill: var(--signal); opacity: .18; }
+#diagram .device { filter: drop-shadow(0 3px 9px #289cff38); }
+#diagram text.address { font-family: var(--mono); fill: var(--accent); }
+#diagram .zone.zone-gateway { stroke: var(--signal); fill: color-mix(in srgb, var(--signal) 6%, var(--zone-bg)); }
+#diagram .zone.zone-services { fill-opacity: .84; }
+#diagram .box.svc-coordinator, #diagram .box.svc-data { stroke: var(--accent); }
+#diagram .jack { fill: var(--zone-bg); stroke: var(--signal); stroke-width: 2; }
+#diagram .wire:not(.lane,.cut,.mitm) { stroke: var(--signal); opacity: .74; }
+#diagram .pkt { filter: drop-shadow(0 0 3px var(--accent)); }
 /* Diagram */
 .diagram-wrap { width: 100%; overflow-x: auto; }
 #diagram { width: 100%; min-width: 780px; height: auto; display: block; }
 #diagram .zone { fill: var(--zone-bg); stroke: var(--zone-line); stroke-width: 1.25; }
 #diagram .box { fill: var(--node-bg); stroke: var(--border); stroke-width: 1.5; }
-#diagram .box.normal { fill: var(--normal-bg); stroke: var(--normal); }
+#diagram .box.normal { fill: color-mix(in srgb, var(--normal) 5%, var(--zone-bg)); stroke: color-mix(in srgb, var(--normal) 45%, var(--zone-bg)); }
 #diagram .box.alarm { fill: var(--alarm-bg); stroke: var(--alarm); stroke-width: 2; }
 #diagram .box.blocked { fill: var(--blocked-bg); stroke: var(--blocked); stroke-width: 2.5; }
 #diagram .chip { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
