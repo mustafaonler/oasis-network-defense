@@ -85,6 +85,8 @@ Yavaş ve yatay tarama kuralları laboratuvar yapılandırmasında açıktır. E
 
 [![OASIS'in özgün mimari akış şeması](docs/oasis_infographic.png)](docs/oasis_infographic.png)
 
+**Demo videosu:** [MITM saldırısı ve tespiti (MP4, 7,7 MB)](docs/oasis_mitm_demo.mp4). GitHub'da bağlantıya tıklayınca tarayıcıda oynatılır.
+
 Özgün görsel laboratuvar topolojisini, 13 tespit türünü ve çok ajanlı analiz hattını gösterir. Her aşamanın ayrıntısı için [uçtan uca akış şemasına](docs/oasis_flowchart.png) bakın. Aşağıdaki şema, `multi-agent` dalındaki servis ve veri bağlantılarını özetler.
 
 ```mermaid
@@ -162,6 +164,7 @@ oasis-network-defense/
 └── docs/
     ├── oasis_infographic.png   # Özgün mimari görseli
     ├── oasis_flowchart.png     # Uçtan uca ayrıntılı akış şeması
+    ├── oasis_mitm_demo.mp4     # MITM demo videosu
     ├── lab-notes.md            # Ayrıntılı laboratuvar ve geçmiş test notları
     ├── evaluation.md          # Değerlendirme protokolü
     └── pilot/, extended/, study/  # Deney kayıtları ve sonuçlar
