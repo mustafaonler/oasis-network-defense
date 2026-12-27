@@ -44,6 +44,24 @@ Algılayıcı, geçitten geçen trafiği **beş saniyelik pencerelerde** kaynak 
 
 **Kural önceliği:** Kaynak bazlı sınıflandırıcı ilk eşleşen kuralı döndürür. Bir pencere birden fazla koşulu sağladığında her biri için ayrı kaynak alarmı üretilmez. Dağıtık tarama ve ARP için ayrı kayıt akışları, SSH için ayrı günlük okuma yolu vardır.
 
+| Olay türü | Eşik (5 sn'lik pencere, aksi belirtilmedikçe) | Risk |
+| --- | --- | --- |
+| `port_scan` | ≥ 20 farklı SYN portu | Orta |
+| `stealth_scan` | ≥ 20 port, NULL/FIN/XMAS bayrakları | Orta |
+| `ack_scan` | ≥ 20 port, yalnızca ACK | Orta |
+| `udp_scan` | ≥ 20 farklı UDP portu | Orta |
+| `slow_scan` | 60 sn'lik kayan pencerede ≥ 20 port | Orta |
+| `horizontal_scan` | ≥ 20 farklı hedef adres | Orta |
+| `distributed_scan` | Tek hedefe ≥ 2 kaynak, toplam ≥ 20 port | Orta |
+| `tripwire` | Tuzak porta 1 bağlantı girişimi | Orta |
+| `syn_flood` | ≥ 50 SYN/sn | Yüksek |
+| `icmp_flood` | ≥ 50 ICMP/sn | Yüksek |
+| `udp_flood` | ≥ 50 UDP/sn | Yüksek |
+| `arp_spoof` | 1 sahte ARP iddiası | Yüksek |
+| `ssh_bruteforce` | 60 sn'de 5 başarısız parola (saldırgan alt ağından) | Yüksek |
+
+Yavaş ve yatay tarama kuralları laboratuvar yapılandırmasında açıktır. Eşikler laboratuvar ölçümlerine göredir.
+
 **Kademeli müdahale:** Politika basamakları 5 dakika, 30 dakika ve elle kaldırılana kadar engellemedir. Orta risk ilk, yüksek risk ikinci basamaktan başlar. Aynı kaynak ve çalışma kipindeki son bir saatlik engel kararları basamağı üst sınıra kadar artırır. İzinli veya zaten engelli kaynaklar yeniden engellenmez. ARP vakalarında IP engeline ek olarak MAC temelli filtreleme ve geçidin ARP bilgisini düzeltmeye yönelik işlemler uygulanabilir.
 
 **Erken inceleme:** Eşiğin altında kalan tekrarlı etkinlik, yerel analist tarafından ayrı bir inceleme önerisine dönüştürülebilir. Bu öneri doğrulanıp panelde gösterilir; alarm veya engel kararı üretmez. Yatay tarama önceliklendirmesi de paneldeki inceleme sırasına ilişkindir, güvenlik duvarı politikasını değiştirmez.
@@ -67,7 +85,7 @@ Algılayıcı, geçitten geçen trafiği **beş saniyelik pencerelerde** kaynak 
 
 [![OASIS'in özgün mimari akış şeması](docs/oasis_infographic.png)](docs/oasis_infographic.png)
 
-Özgün görsel laboratuvar topolojisini gösterir. Aşağıdaki şema, `multi-agent` dalındaki servis ve veri bağlantılarını özetler.
+Özgün görsel laboratuvar topolojisini, 13 tespit türünü ve çok ajanlı analiz hattını gösterir. Her aşamanın ayrıntısı için [uçtan uca akış şemasına](docs/oasis_flowchart.png) bakın. Aşağıdaki şema, `multi-agent` dalındaki servis ve veri bağlantılarını özetler.
 
 ```mermaid
 flowchart LR
@@ -143,6 +161,7 @@ oasis-network-defense/
 ├── tests/                     # Birim ve bileşen testleri
 └── docs/
     ├── oasis_infographic.png   # Özgün mimari görseli
+    ├── oasis_flowchart.png     # Uçtan uca ayrıntılı akış şeması
     ├── lab-notes.md            # Ayrıntılı laboratuvar ve geçmiş test notları
     ├── evaluation.md          # Değerlendirme protokolü
     └── pilot/, extended/, study/  # Deney kayıtları ve sonuçlar
@@ -207,6 +226,13 @@ docker compose up -d --build
 docker compose ps
 ```
 
+**Hızlı deneme (Git Bash veya Linux kabuğu):**
+
+```sh
+bash scripts/demo.sh       # yaklaşık 2 dk sunum demosu; başında olay kaydını temizler
+bash scripts/scenario.sh   # 13 aşamalı doğrulama; sonda PASS/FAIL raporu verir
+```
+
 **İsteğe bağlı model yapılandırması:** [.env.example](.env.example) dosyasını `.env` olarak kopyalayıp `GEMINI_API_KEY` veya `ANTHROPIC_API_KEY` değişkenlerinden birini ayarlayın. İkisi de ayarlıysa Gemini önceliklidir. `OASIS_MODEL` yalnızca geçerli bir modelle varsayılanı değiştirmek için kullanılır; boş değer vermek yerine yorum satırında bırakın. Anahtar dosyasını paylaşmayın. Model çağrıları ücretli olabilir. Çalışan ortamda değişikliği uygulamak için:
 
 ```sh
@@ -240,6 +266,7 @@ Geçici sağlayıcı hataları için sınırlı yeniden deneme vardır; kota ve 
 | --- | --- | --- |
 | CTU-13, 11. senaryo | 419 eşleşen kaynak penceresinde 43 doğru alarm, 30 kaçırılan pozitif pencere, 346 doğru negatif ve 0 yanlış alarm | Pozitif etiket botnet kaynağını temsil eder; tek tek saldırı türlerini veya canlı müdahaleyi doğrulamaz. |
 | CIC-IDS2017 Cuma, port taraması (ham paketler) | Yön ve zamanı kesin eşleşen paketlerle 49 tarama grubunun 40'ı yakalandı (8 kaçırıldı, 1 eşleşmedi); 19.972 normal pencerede 0 yanlış alarm. Kaçırılan 79 pencerede yalnızca 1–9 port var | Yalnızca tek kaynaklı `port_scan` kuralı ölçüldü; pencereler saate hizalıdır ve birbirine bağlıdır. Eşik ve politika değiştirilmedi. |
+| Canlı Docker doğrulaması (24 Aralık 2026) | `scenario.sh` ile 13 aşamada 18/18 kontrol geçti. 13 türün tamamı canlıda engellendi ve ajan hattından geçti. Birim testleri 193/193 | Tek laboratuvar çalıştırmasıdır. Saldırılar tek ağda üretilmiştir; gerçek ağ doğruluğunu ölçmez. |
 | Tek ve çok ajanlı açıklama | 15 benzersiz vakada tek ajan 8, çok ajan 9 geçer değerlendirme | Mimari etiketleri gizlenmiş arşiv değerlendirmesidir; tek bir yapay zekâ değerlendiricisi ve küçük örneklem üstünlük kanıtlamaz. |
 | API çağrıları | 22 kayıtlı çiftte medyan süre tek ajan için 1,48 sn, çok ajan için 6,04 sn | Geçmiş koşulara aittir. Eksik kullanım metadatası nedeniyle maliyet tahminleri fatura, kayıtlı hata oranları da kesin hata oranı değildir. |
 
