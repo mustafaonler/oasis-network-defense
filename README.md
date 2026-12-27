@@ -44,6 +44,24 @@ Algılayıcı, geçitten geçen trafiği **beş saniyelik pencerelerde** kaynak 
 
 **Kural önceliği:** Kaynak bazlı sınıflandırıcı ilk eşleşen kuralı döndürür. Bir pencere birden fazla koşulu sağladığında her biri için ayrı kaynak alarmı üretilmez. Dağıtık tarama ve ARP için ayrı kayıt akışları, SSH için ayrı günlük okuma yolu vardır.
 
+| Olay türü | Eşik (5 sn'lik pencere, aksi belirtilmedikçe) | Risk |
+| --- | --- | --- |
+| `port_scan` | ≥ 20 farklı SYN portu | Orta |
+| `stealth_scan` | ≥ 20 port, NULL/FIN/XMAS bayrakları | Orta |
+| `ack_scan` | ≥ 20 port, yalnızca ACK | Orta |
+| `udp_scan` | ≥ 20 farklı UDP portu | Orta |
+| `slow_scan` | 60 sn'lik kayan pencerede ≥ 20 port | Orta |
+| `horizontal_scan` | ≥ 20 farklı hedef adres | Orta |
+| `distributed_scan` | Tek hedefe ≥ 2 kaynak, toplam ≥ 20 port | Orta |
+| `tripwire` | Tuzak porta 1 bağlantı girişimi | Orta |
+| `syn_flood` | ≥ 50 SYN/sn | Yüksek |
+| `icmp_flood` | ≥ 50 ICMP/sn | Yüksek |
+| `udp_flood` | ≥ 50 UDP/sn | Yüksek |
+| `arp_spoof` | 1 sahte ARP iddiası | Yüksek |
+| `ssh_bruteforce` | 60 sn'de 5 başarısız parola (saldırgan alt ağından) | Yüksek |
+
+Yavaş ve yatay tarama kuralları laboratuvar yapılandırmasında açıktır. Eşikler laboratuvar ölçümlerine göredir.
+
 **Kademeli müdahale:** Politika basamakları 5 dakika, 30 dakika ve elle kaldırılana kadar engellemedir. Orta risk ilk, yüksek risk ikinci basamaktan başlar. Aynı kaynak ve çalışma kipindeki son bir saatlik engel kararları basamağı üst sınıra kadar artırır. İzinli veya zaten engelli kaynaklar yeniden engellenmez. ARP vakalarında IP engeline ek olarak MAC temelli filtreleme ve geçidin ARP bilgisini düzeltmeye yönelik işlemler uygulanabilir.
 
 **Erken inceleme:** Eşiğin altında kalan tekrarlı etkinlik, yerel analist tarafından ayrı bir inceleme önerisine dönüştürülebilir. Bu öneri doğrulanıp panelde gösterilir; alarm veya engel kararı üretmez. Yatay tarama önceliklendirmesi de paneldeki inceleme sırasına ilişkindir, güvenlik duvarı politikasını değiştirmez.
@@ -67,7 +85,9 @@ Algılayıcı, geçitten geçen trafiği **beş saniyelik pencerelerde** kaynak 
 
 [![OASIS'in özgün mimari akış şeması](docs/oasis_infographic.png)](docs/oasis_infographic.png)
 
-Özgün görsel laboratuvar topolojisini gösterir. Aşağıdaki şema, `multi-agent` dalındaki servis ve veri bağlantılarını özetler.
+**Demo videosu:** [MITM saldırısı ve tespiti (MP4, 7,7 MB)](docs/oasis_mitm_demo.mp4). GitHub'da bağlantıya tıklayınca tarayıcıda oynatılır.
+
+Özgün görsel laboratuvar topolojisini, 13 tespit türünü ve çok ajanlı analiz hattını gösterir. Her aşamanın ayrıntısı için [uçtan uca akış şemasına](docs/oasis_flowchart.png) bakın. Aşağıdaki şema servis ve veri bağlantılarını özetler.
 
 ```mermaid
 flowchart LR
@@ -104,11 +124,11 @@ Mimari, **dosya tabanlı bir olay işleme hattı** ve ayrı yetkilere sahip serv
 | [Dedektör](src/detector.py) | `check`, `check_target` ve `check_arp` sırasıyla kaynak, ortak hedef ve ARP bulgularını değerlendirir. |
 | [SSH okuyucusu](src/ssh_guard.py) ve [yerel analist](src/analyst.py) | SSH için IP başına kayan zaman dizisi tutar. Yerel analist, eşik altı örüntüyü inceler; `gate` izin verilen öneri biçimini doğrular. |
 | [Müdahale](src/responder.py), [politika](src/policy.py), [engel kaldırma](src/unblock.py) | `process` alarmı işleyip sonucu kaydeder; `UnblockRequests` kuyruğu tüketir. Risk, tekrar penceresi ve süre basamakları ayrı politika modülündedir. |
-| [Koordinatör](https://github.com/mustafaonler/oasis-network-defense/blob/multi-agent/src/coordinator.py) | `run_once` bekleyen kayıtları alır; `process` görüşleri ve açıklamayı birleştirir; `critic` uzlaşma, çelişki veya inceleme sonucunu belirler. |
+| [Koordinatör](src/coordinator.py) | `run_once` bekleyen kayıtları alır; `process` görüşleri ve açıklamayı birleştirir; `critic` uzlaşma, çelişki veya inceleme sonucunu belirler. |
 | [Uzman](src/specialist.py), [açıklayıcı](src/explainer.py), [yeniden deneme](src/retry.py) | Kanıt yükünü süzer, yanıt biçimini ve sayısal iddiaları denetler; model kullanılamadığında yerel görüş veya şablon üretir. |
 | [Panel sunucusu](src/dashboard.py) ve [arayüz](src/dashboard_static/) | `Handler` durum, canlı akış ve işlem isteklerini hizmete açar. Tarayıcı olayları ve ajan adımlarını gösterir. |
 
-`main` dalındaki bağımsız uzman ve açıklayıcı servislerinden farklı olarak, `multi-agent` dalı bunları koordinatör altında toplar. Bu dalda bağımsız eski servisler yalnızca `legacy` profiline aittir. Koordinatörle aynı anda başlatılmaları gerekmez.
+Uzman ve açıklayıcı ajanlar tek bir koordinatör altında toplanmıştır. Eski bağımsız uzman ve açıklayıcı servisleri yalnızca `legacy` profiline aittir; koordinatörle aynı anda başlatılmaları gerekmez.
 
 ## Güvenlik
 
@@ -143,6 +163,8 @@ oasis-network-defense/
 ├── tests/                     # Birim ve bileşen testleri
 └── docs/
     ├── oasis_infographic.png   # Özgün mimari görseli
+    ├── oasis_flowchart.png     # Uçtan uca ayrıntılı akış şeması
+    ├── oasis_mitm_demo.mp4     # MITM demo videosu
     ├── lab-notes.md            # Ayrıntılı laboratuvar ve geçmiş test notları
     ├── evaluation.md          # Değerlendirme protokolü
     └── pilot/, extended/, study/  # Deney kayıtları ve sonuçlar
@@ -201,10 +223,17 @@ Kabul edilen bir isteğin yanıt biçimi: `{"ok":true,"ip":"192.0.2.1"}`. IP akt
 **Gereksinimler:** Git, çalışan Docker motoru ve Docker Compose v2.24 veya üzeri. İlk imaj derlemesi temel imajları ve paketleri indirebilir. Ana makineye ayrıca Python, SQLite sunucusu veya nftables kurulmaz. API anahtarı zorunlu değildir.
 
 ```sh
-git clone --branch multi-agent https://github.com/mustafaonler/oasis-network-defense.git
+git clone https://github.com/mustafaonler/oasis-network-defense.git
 cd oasis-network-defense
 docker compose up -d --build
 docker compose ps
+```
+
+**Hızlı deneme (Git Bash veya Linux kabuğu):**
+
+```sh
+bash scripts/demo.sh       # yaklaşık 2 dk sunum demosu; başında olay kaydını temizler
+bash scripts/scenario.sh   # 13 aşamalı doğrulama; sonda PASS/FAIL raporu verir
 ```
 
 **İsteğe bağlı model yapılandırması:** [.env.example](.env.example) dosyasını `.env` olarak kopyalayıp `GEMINI_API_KEY` veya `ANTHROPIC_API_KEY` değişkenlerinden birini ayarlayın. İkisi de ayarlıysa Gemini önceliklidir. `OASIS_MODEL` yalnızca geçerli bir modelle varsayılanı değiştirmek için kullanılır; boş değer vermek yerine yorum satırında bırakın. Anahtar dosyasını paylaşmayın. Model çağrıları ücretli olabilir. Çalışan ortamda değişikliği uygulamak için:
@@ -239,10 +268,12 @@ Geçici sağlayıcı hataları için sınırlı yeniden deneme vardır; kota ve 
 | Çalışma | Arşivlenmiş sonuç | Yorum sınırı |
 | --- | --- | --- |
 | CTU-13, 11. senaryo | 419 eşleşen kaynak penceresinde 43 doğru alarm, 30 kaçırılan pozitif pencere, 346 doğru negatif ve 0 yanlış alarm | Pozitif etiket botnet kaynağını temsil eder; tek tek saldırı türlerini veya canlı müdahaleyi doğrulamaz. |
+| CIC-IDS2017 Cuma, port taraması (ham paketler) | Yön ve zamanı kesin eşleşen paketlerle 49 tarama grubunun 40'ı yakalandı (8 kaçırıldı, 1 eşleşmedi); 19.972 normal pencerede 0 yanlış alarm. Kaçırılan 79 pencerede yalnızca 1–9 port var | Yalnızca tek kaynaklı `port_scan` kuralı ölçüldü; pencereler saate hizalıdır ve birbirine bağlıdır. Eşik ve politika değiştirilmedi. |
+| Canlı Docker doğrulaması (24 Aralık 2026) | `scenario.sh` ile 13 aşamada 18/18 kontrol geçti. 13 türün tamamı canlıda engellendi ve ajan hattından geçti. Birim testleri 193/193 | Tek laboratuvar çalıştırmasıdır. Saldırılar tek ağda üretilmiştir; gerçek ağ doğruluğunu ölçmez. |
 | Tek ve çok ajanlı açıklama | 15 benzersiz vakada tek ajan 8, çok ajan 9 geçer değerlendirme | Mimari etiketleri gizlenmiş arşiv değerlendirmesidir; tek bir yapay zekâ değerlendiricisi ve küçük örneklem üstünlük kanıtlamaz. |
 | API çağrıları | 22 kayıtlı çiftte medyan süre tek ajan için 1,48 sn, çok ajan için 6,04 sn | Geçmiş koşulara aittir. Eksik kullanım metadatası nedeniyle maliyet tahminleri fatura, kayıtlı hata oranları da kesin hata oranı değildir. |
 
-[Yöntem ve ölçüm kapsamı](docs/evaluation.md) · [Sonuçlar, sınıf bazında metrikler ve API maliyetleri](https://github.com/mustafaonler/oasis-network-defense/blob/multi-agent/docs/study/results.md) · [Laboratuvar notları ve geçmiş testler](https://github.com/mustafaonler/oasis-network-defense/blob/multi-agent/docs/lab-notes.md)
+[Yöntem ve ölçüm kapsamı](docs/evaluation.md) · [Sonuçlar, sınıf bazında metrikler ve API maliyetleri](docs/study/results.md) · [Laboratuvar notları ve geçmiş testler](docs/lab-notes.md)
 
 ## Katkılar, sınırlamalar ve gelecek çalışmalar
 

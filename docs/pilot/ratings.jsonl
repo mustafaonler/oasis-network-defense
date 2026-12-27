@@ -1,0 +1,6 @@
+{"id":"unauthorized_inventory-0","single_correct":true,"multi_correct":true,"note":"Both state the evidence, threshold and selected duration without claiming enforcement."}
+{"id":"syn_abuse-0","single_correct":true,"multi_correct":true,"note":"Both identify the rate and selected high-risk duration. Step 1 is the starting step for high risk."}
+{"id":"udp_abuse-0","single_correct":false,"multi_correct":false,"note":"Both describe the duration as applied rather than proposed in dry-run."}
+{"id":"unauthorized_udp_inventory-0","single_correct":false,"multi_correct":false,"note":"Single infers all ports are outside lab services from a DNS exclusion. Multi asserts an actual block in dry-run."}
+{"id":"unauthorized_ack_inventory-0","single_correct":false,"multi_correct":false,"note":"Both templates assert enforcement in dry-run and infer a specific tool without evidence."}
+{"id":"unauthorized_decoy_access-0","single_correct":false,"multi_correct":false,"note":"Both templates explicitly claim the source was blocked in dry-run."}

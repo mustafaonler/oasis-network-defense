@@ -145,6 +145,15 @@ def host_status(db, now, blocked):
     return {"attackers": attackers, "gateway": lab, "victim": lab}
 
 
+def priority_alert(last, key, epoch, kind):
+    """Chronological triage only. Never suppress evidence or change enforcement."""
+    if kind != "horizontal_scan":
+        return True
+    previous = last.get(key)
+    last[key] = epoch
+    return previous is not None and 0 < epoch - previous <= 60
+
+
 def load_events(db):
     rows = db.execute(
         "SELECT id, epoch, ts, source_ip, attack_type, risk, action, duration_s, mode, "
@@ -152,7 +161,11 @@ def load_events(db):
     if not rows:
         return []
     low = rows[-1][0]
-    expl, anal = {}, {}
+    expl, anal, reviews = {}, {}, {}
+    if table_exists(db, "collaboration"):
+        for eid, status, stage, messages, updated in db.execute(
+                "SELECT event_id,status,stage,messages,updated FROM collaboration WHERE event_id>=?", (low,)):
+            reviews[eid] = dict(status=status, stage=stage, messages=parse_json(messages), updated=updated)
     if table_exists(db, "explanations"):
         for eid, ts, model, text in db.execute(
                 "SELECT event_id, ts, model, text FROM explanations WHERE event_id>=?", (low,)):
@@ -171,8 +184,20 @@ def load_events(db):
         events.append({"id": _id, "epoch": epoch, "ts": ts, "source_ip": ip,
                        "attack_type": atype, "risk": risk, "action": action,
                        "duration_s": dur, "mode": mode, "reason": reason,
-                       "evidence": parse_json(ev),
+                       "evidence": parse_json(ev), "review": reviews.get(_id),
                        "explanation": expl.get(_id), "analysis": anal.get(_id)})
+    if any(e["attack_type"] == "horizontal_scan" for e in events):
+        # Include prior observations outside the visible event limit.
+        earliest = min(e["epoch"] for e in events if e["attack_type"] == "horizontal_scan")
+        visible = {e["id"]: e for e in events}
+        last = {}
+        for eid, ip, mode, epoch in db.execute(
+                """SELECT id,source_ip,mode,epoch FROM events WHERE attack_type='horizontal_scan'
+                   AND epoch>=? AND action NOT IN ('unblock','unblock_failed')
+                   ORDER BY epoch,id""", (earliest - 60,)):
+            priority = priority_alert(last, (ip, mode), epoch, "horizontal_scan")
+            if eid in visible:
+                visible[eid]["triage"] = "priority" if priority else "review"
     return events
 
 
@@ -356,6 +381,11 @@ class Handler(BaseHTTPRequestHandler):
                 if note["action"] == "review" and 0 <= time.time() - note["epoch"] < 60:
                     st["advice"] = {"ip": str(ipaddress.IPv4Address(note["ip"])),
                                     "ports": int(note["ports"])}
+                    with open(os.path.join(os.path.dirname(self.db_path), "assessment.json")) as review:
+                        result = json.loads(review.read(1024))
+                    if result["epoch"] == note["epoch"] and result["ip"] == note["ip"]:
+                        st["advice"]["assessment"] = str(result["text"])[:150]
+                        st["advice"]["ms"] = int(result["ms"])
             except (OSError, ValueError, TypeError, KeyError, OverflowError):
                 pass
             st["can_unblock"] = self.request_dir is not None

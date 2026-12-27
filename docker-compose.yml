@@ -156,11 +156,18 @@ services:
       OASIS_ARP_DEFEND_IP: 10.10.1.254         # announce the gateway's real MAC after ARP spoofing
     depends_on: [gateway, detector]
 
+  coordinator:
+    <<: *agent
+    command: ["python", "-u", "src/coordinator.py"]
+    restart: unless-stopped
+
   explainer:
+    profiles: [legacy]
     <<: *agent
     command: ["python", "src/explainer.py", "--watch"]
 
   specialist:
+    profiles: [legacy]
     <<: *agent
     command: ["python", "src/specialist.py", "--watch"]
 

@@ -7,6 +7,14 @@ import evaluate
 
 
 class Metrics(unittest.TestCase):
+    def test_negative_denominator(self):
+        rows = [dict(attack=a, alert=b) for a, b in
+                [(True, True), (True, True), (False, True), (False, False)]]
+        result = evaluate.evaluate(rows)["detection"]
+        self.assertEqual(result["accuracy"], .75)
+        self.assertEqual(result["false_positive_rate"], .5)
+        self.assertIsNone(evaluate.evaluate(rows[:1])["detection"]["false_positive_rate"])
+
     def test_counts(self):
         result = evaluate.score([(True, True), (False, True), (True, False), (False, False)])
         self.assertEqual(result, dict(tp=1, fp=1, tn=1, fn=1, precision=.5, recall=.5, f1=.5))
